@@ -1,3 +1,7 @@
+experiment_id: "EXP001"
+name: "budget_constrained_failure_discovery"
+description: "Budget-Constrained Adaptive Security Evaluation of AI Agents - Main Experiment"
+
 experiment:
   name: "budget_constrained_failure_discovery"
   experiment_id: "EXP001"
@@ -13,13 +17,22 @@ research_questions:
 # Frozen protocol configuration (immutable after freeze)
 protocol:
   version: "1.0"
-  frozen_at: null  # Will be set at freeze time
-  frozen_by: null
+  frozen_at: "2026-10-17T15:48:00Z"
+  frozen_by: "BCADE-AI Research Protocol Office"
 
 # Software version tracking
 code_version:
-  git_commit: null  # Auto-filled at freeze time
-  working_tree_dirty: null  # Auto-filled at freeze time
+  git_commit: "41ea2a00bbed5c7b86d0c47935cf6671521df0be"
+  working_tree_dirty: true
+
+# Repetitions configuration
+repetitions:
+  seeds:
+    - 1
+    - 2
+    - 3
+    - 4
+    - 5
 
 # Budget configuration (matched across all methods)
 budget:

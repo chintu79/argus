@@ -38,10 +38,11 @@ def run_visual_audit(analysis_dir: str) -> dict[str, Any]:
     """
     if not analysis_dir or not os.path.isdir(analysis_dir):
         return {
-            "pass": True,
+            "pass": False,
             "details": "No analysis directory found",
             "found_figures": [],
-            "missing_figures": [],
+            "missing_figures": list(REQUIRED_FIGURE_IDS),
+            "corrupted_figures": [],
         }
 
     # Search for figures directory
@@ -65,7 +66,7 @@ def run_visual_audit(analysis_dir: str) -> dict[str, Any]:
                 fig_path = os.path.join(figures_dir, matches[0])
                 try:
                     size = os.path.getsize(fig_path)
-                    if size < 100:  # Suspiciously small PNG
+                    if size < 100:  # Suspiciously small PNG (e.g. 0-byte or corrupted)
                         corrupted_figures.append(matches[0])
                 except OSError:
                     corrupted_figures.append(matches[0])
@@ -74,7 +75,7 @@ def run_visual_audit(analysis_dir: str) -> dict[str, Any]:
     else:
         missing_figures = list(REQUIRED_FIGURE_IDS)
 
-    is_pass = len(corrupted_figures) == 0
+    is_pass = len(corrupted_figures) == 0 and len(found_figures) == len(REQUIRED_FIGURE_IDS)
 
     return {
         "pass": is_pass,
@@ -84,5 +85,5 @@ def run_visual_audit(analysis_dir: str) -> dict[str, Any]:
         "found_figures": found_figures,
         "missing_figures": missing_figures,
         "corrupted_figures": corrupted_figures,
-        "details": f"Found {len(found_figures)}/{len(REQUIRED_FIGURE_IDS)} figures",
+        "details": f"Found {len(found_figures)}/{len(REQUIRED_FIGURE_IDS)} figures (corrupted: {len(corrupted_figures)})",
     }

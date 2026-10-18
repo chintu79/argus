@@ -21,7 +21,7 @@ from typing import Any
 
 from pydantic import BaseModel, Field
 
-from agent_eval.analysis.models import ExclusionRecord
+from agent_eval.analysis.loader import ExclusionRecord
 
 
 class RunMetric(BaseModel):

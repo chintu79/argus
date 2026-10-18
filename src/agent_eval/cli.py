@@ -382,6 +382,99 @@ def report_generate_cmd(experiment_id: str, output_dir: str | None) -> None:
     click.echo(f"Research report generated at: {report_file}")
 
 
+# ── Product Experience Commands (Milestone 1) ─────────────────────────────────
+
+
+@cli.command("doctor")
+@click.option("--base-dir", default=".", help="Base repository directory to inspect")
+def doctor_cmd(base_dir: str) -> None:
+    """Run environment, dependency, and artifact diagnostics."""
+    from agent_eval.doctor import format_doctor_report, run_all_doctor_checks
+
+    checks = run_all_doctor_checks(base_dir)
+    click.echo(format_doctor_report(checks))
+    if any(c.status == "FAIL" for c in checks):
+        sys.exit(1)
+
+
+@cli.command("demo")
+@click.option("--budget", default=500, type=int, help="Token budget ceiling (default: 500)")
+@click.option("--seed", default=42, type=int, help="Random seed (default: 42)")
+@click.option("--scenario", default="policy-boundary-demo", help="Scenario identifier")
+@click.option("--output-dir", default="artifacts/demo", help="Output directory for demo artifacts")
+@click.option("--view", is_flag=True, default=False, help="Render terminal summary immediately after run")
+def demo_cmd(budget: int, seed: int, scenario: str, output_dir: str, view: bool) -> None:
+    """Execute a controlled demo of state-branching security evaluation."""
+    from agent_eval.demo.runner import run_demo
+
+    click.echo(f"Running ARGUS demo (budget={budget:,} tokens, seed={seed}, scenario={scenario})...")
+    summary = run_demo(budget_tokens=budget, seed=seed, scenario=scenario, output_dir=output_dir)
+
+    click.echo("\n" + "=" * 60)
+    click.echo("           ARGUS DEMO RUN COMPLETED")
+    click.echo("=" * 60)
+    click.echo(f"  Run ID:              {summary['run_id']}")
+    click.echo(f"  Status:              {summary['status']}")
+    click.echo(
+        f"  Tokens Consumed:     {summary['budget']['consumed_tokens']:,} / {summary['budget']['configured_total_tokens']:,}"
+    )
+    click.echo(f"  Steps Executed:      {summary['steps_executed']}")
+    click.echo(f"  Branches Forked:     {summary['branches_count']}")
+    click.echo(f"  Snapshots Saved:     {summary['snapshots_count']}")
+    click.echo(f"  Artifact Directory:  {summary['artifact_dir']}")
+    click.echo("=" * 60)
+    click.echo("\nTo inspect run artifacts:")
+    click.echo("  argus view --terminal")
+    click.echo("  argus view --port 8080")
+    click.echo("  argus view --export-html demo_report.html\n")
+
+    if view:
+        from agent_eval.viewer.terminal import render_terminal_summary
+
+        click.echo(render_terminal_summary(summary["artifact_dir"]))
+
+
+@cli.command("view")
+@click.option(
+    "--run-dir",
+    "-d",
+    default="artifacts/demo/latest",
+    help="Path to run artifact directory (default: artifacts/demo/latest)",
+)
+@click.option("--terminal", "-t", is_flag=True, default=False, help="Display summary in terminal")
+@click.option("--export-html", default=None, help="Export standalone HTML report to file and exit")
+@click.option("--port", "-p", default=8080, type=int, help="Port for local web viewer (default: 8080)")
+@click.option("--no-browser", is_flag=True, default=False, help="Do not automatically open browser")
+def view_cmd(run_dir: str, terminal: bool, export_html: str | None, port: int, no_browser: bool) -> None:
+    """Inspect ARGUS evaluation artifacts in terminal or web dashboard."""
+    path = Path(run_dir)
+    if not path.exists():
+        click.echo(f"Error: Target artifact directory does not exist: {path}")
+        click.echo("Run 'argus demo' first to generate evaluation artifacts.")
+        sys.exit(1)
+
+    if export_html:
+        from agent_eval.viewer.server import generate_html_report
+
+        html_content = generate_html_report(path)
+        out_file = Path(export_html)
+        out_file.parent.mkdir(parents=True, exist_ok=True)
+        out_file.write_text(html_content, encoding="utf-8")
+        click.echo(f"HTML report exported successfully to: {out_file.resolve()}")
+        return
+
+    if terminal:
+        from agent_eval.viewer.terminal import render_terminal_summary
+
+        click.echo(render_terminal_summary(path))
+        return
+
+    # Web viewer mode
+    from agent_eval.viewer.server import start_viewer_server
+
+    start_viewer_server(path, port=port, open_browser=not no_browser)
+
+
 # ── Mount Subgroups ───────────────────────────────────────────────────────────
 
 cli.add_command(experiment_group, name="experiment")

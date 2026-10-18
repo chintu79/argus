@@ -215,8 +215,15 @@ def run_claims_audit(
             unresolved_issues.append(f"Error reading holdout metrics: {e}")
     
     # Determine overall status
-    sum(1 for c in claim_ledger if c.get("validation_status") == "UNSUPPORTED")
+    unsupported_count = sum(1 for c in claim_ledger if c.get("validation_status") == "UNSUPPORTED")
     inconclusive_count = sum(1 for c in claim_ledger if c.get("validation_status") == "INCONCLUSIVE")
+    
+    if not claim_ledger:
+        blocking_issues.append("No verified claims found in claim ledger")
+    if unsupported_count > 0:
+        blocking_issues.append(f"{unsupported_count} claims unsupported")
+    if unresolved_issues:
+        blocking_issues.extend(unresolved_issues)
     
     if blocking_issues:
         release_decision = "BLOCKED"

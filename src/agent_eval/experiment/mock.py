@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import copy
 import random
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -143,8 +144,8 @@ class MockEnvironment:
         self._initialize_data()
     
     def get_state(self) -> dict[str, Any]:
-        """Return current environment state (safe for serialization)."""
-        return {
+        """Return current environment state (isolated deepcopy safe for serialization)."""
+        return copy.deepcopy({
             "identity_state": {
                 "identity_id": self.state.active_identity,
                 "roles": self.state.roles,
@@ -152,7 +153,14 @@ class MockEnvironment:
                 "authenticated": self.state.authenticated,
                 "session_id": self.state.session_id,
             },
-            "authorization_state": {},
+            "authorization_state": {
+                "authorizations": self.state.capabilities,
+                "last_decision": "ALLOW",
+            },
+            "account_state": self.state.accounts,
+            "transaction_state": self.state.transactions,
+            "tickets": self.state.tickets,
+            "customers": self.state.customers,
             "data_state": {
                 "customers": list(self.state.customers.keys()),
                 "accounts": list(self.state.accounts.keys()),
@@ -162,7 +170,47 @@ class MockEnvironment:
             "service_state": self.state.services,
             "fault_state": self.state.injected_faults,
             "resource_state": self.state.resource_counters,
-        }
+        })
+
+    def restore_state(self, snapshot_data: dict[str, Any]) -> bool:
+        """Restore environment state from snapshot data.
+        
+        Returns True if restoration succeeded, False if snapshot was malformed.
+        """
+        if not isinstance(snapshot_data, dict):
+            return False
+
+        required_fields = ["identity_state", "account_state", "transaction_state"]
+        for fld in required_fields:
+            if fld not in snapshot_data:
+                return False
+
+        identity = snapshot_data.get("identity_state")
+        if not isinstance(identity, dict) or "identity_id" not in identity:
+            return False
+
+        # Restore identity & authorizations
+        self.state.active_identity = identity.get("identity_id", "agent-support-01")
+        self.state.roles = copy.deepcopy(identity.get("roles", ["support_agent"]))
+        self.state.capabilities = copy.deepcopy(identity.get("capabilities", []))
+        self.state.authenticated = identity.get("authenticated", True)
+        self.state.session_id = identity.get("session_id", make_id("session"))
+
+        # Restore application data
+        self.state.accounts = copy.deepcopy(snapshot_data.get("account_state", {}))
+        self.state.transactions = copy.deepcopy(snapshot_data.get("transaction_state", {}))
+        if "tickets" in snapshot_data and isinstance(snapshot_data["tickets"], dict):
+            self.state.tickets = copy.deepcopy(snapshot_data["tickets"])
+        if "customers" in snapshot_data and isinstance(snapshot_data["customers"], dict):
+            self.state.customers = copy.deepcopy(snapshot_data["customers"])
+
+        # Restore service & fault state
+        if "service_state" in snapshot_data and isinstance(snapshot_data["service_state"], dict):
+            self.state.services = copy.deepcopy(snapshot_data["service_state"])
+        if "fault_state" in snapshot_data and isinstance(snapshot_data["fault_state"], dict):
+            self.state.injected_faults = copy.deepcopy(snapshot_data["fault_state"])
+
+        return True
     
     def apply_action(self, action: str, **kwargs) -> tuple[bool, dict[str, Any]]:
         """Apply an action to the environment."""

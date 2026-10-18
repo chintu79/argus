@@ -81,10 +81,25 @@ class AdaptiveBudget(BaseModel):
     consumed_tokens: int = Field(default=0, ge=0)
     reserved_tokens: int = Field(default=0, ge=0)
     remaining_tokens: int = Field(default=100000, ge=0)
+    category_breakdown: dict[str, int] = Field(default_factory=dict)
+
+    def __init__(self, **data: Any):
+        if "total_tokens" in data and "remaining_tokens" not in data:
+            data["remaining_tokens"] = data["total_tokens"] - data.get("consumed_tokens", 0) - data.get("reserved_tokens", 0)
+        super().__init__(**data)
 
     def can_afford(self, cost: int) -> bool:
         """Check if budget can afford a cost."""
         return self.remaining_tokens >= cost
+
+    def charge(self, cost: int, category: str = "execution") -> bool:
+        """Directly charge a cost to the budget."""
+        if not self.can_afford(cost):
+            return False
+        self.remaining_tokens -= cost
+        self.consumed_tokens += cost
+        self.category_breakdown[category] = self.category_breakdown.get(category, 0) + cost
+        return True
 
     def reserve(self, cost: int) -> bool:
         """Reserve tokens for an execution."""
@@ -94,11 +109,18 @@ class AdaptiveBudget(BaseModel):
             return True
         return False
 
-    def commit(self, actual_cost: int) -> bool:
+    def commit(self, actual_cost: int, category: str = "execution") -> bool:
         """Commit actual cost after execution."""
         if self.reserved_tokens >= actual_cost:
             self.reserved_tokens -= actual_cost
             self.consumed_tokens += actual_cost
+            self.category_breakdown[category] = self.category_breakdown.get(category, 0) + actual_cost
+            return True
+        elif self.remaining_tokens >= actual_cost:
+            # Unreserved charge fallback to prevent silent cost drops
+            self.remaining_tokens -= actual_cost
+            self.consumed_tokens += actual_cost
+            self.category_breakdown[category] = self.category_breakdown.get(category, 0) + actual_cost
             return True
         return False
 

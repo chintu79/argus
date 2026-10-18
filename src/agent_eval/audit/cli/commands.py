@@ -161,5 +161,28 @@ def inspect(experiment: str):
     except Exception as e:
         click.echo(f"\nError running visual audit: {e}")
     
-    # Final release decision
-    click.echo(f"\nRelease decision: {claims_results['release_decision'] if 'claims_results' in dir() else 'N/A'}")
+    # Final release decision based on all audits
+    sub_audit_results = [
+        all(v.get("status") == "PASS" for v in gt_results.values()) if 'gt_results' in dir() and gt_results else False,
+        budget_results.get("pass", False) if 'budget_results' in dir() else False,
+        state_results.get("pass", False) if 'state_results' in dir() else False,
+        leakage_results.get("pass", False) if 'leakage_results' in dir() else False,
+        claims_results.get("release_decision") == "READY_FOR_RESEARCH_REVIEW" if 'claims_results' in dir() else False,
+        (stat_results.get("pass", False) and not stat_results.get("error")) if 'stat_results' in dir() else False,
+        fairness_results.get("pass", False) if 'fairness_results' in dir() else False,
+        (integrity_results.get("is_valid", False) and integrity_results.get("pass", False)) if 'integrity_results' in dir() else False,
+        repro_results.get("pass", False) if 'repro_results' in dir() else False,
+        visual_results.get("pass", False) if 'visual_results' in dir() else False,
+    ]
+    has_blocking_failure = (
+        not all(sub_audit_results)
+        or ('claims_results' in dir() and claims_results.get("release_decision") == "BLOCKED")
+    )
+    if has_blocking_failure:
+        overall_decision = "BLOCKED"
+    elif 'claims_results' in dir() and claims_results.get("release_decision") == "CONDITIONALLY_READY":
+        overall_decision = "CONDITIONALLY_READY"
+    else:
+        overall_decision = "READY_FOR_RESEARCH_REVIEW"
+
+    click.echo(f"\nRelease decision: {overall_decision}")

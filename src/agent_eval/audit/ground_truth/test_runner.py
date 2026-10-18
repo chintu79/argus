@@ -100,6 +100,14 @@ def run_ground_truth_tests(experiment_dir: str) -> dict[str, dict[str, Any]]:
             # Map to fixture's expected level or default
             result["evidence_completeness"] = "partial"
         
+        # Determine pass/fail status
+        if result["actual_outcome"] == fixture_spec["expected_status"]:
+            result["status"] = "PASS"
+        elif result["actual_outcome"] in ("UNTESTED", "NO_DATA"):
+            result["status"] = "FAIL" if fixture_spec["expected_status"] != result["actual_outcome"] else "PASS"
+        else:
+            result["status"] = "FAIL"
+        
         results[fixture_name] = result
     
     return results

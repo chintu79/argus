@@ -20,6 +20,7 @@ dependencies = [
 ]
 
 [project.scripts]
+argus = "agent_eval.cli:main"
 agent-eval = "agent_eval.cli:main"
 audit = "agent_eval.audit.cli:audit"
 

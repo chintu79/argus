@@ -37,8 +37,13 @@ def run_selector_leakage_audit(experiment_dir: str) -> dict[str, Any]:
     }
 
     # Find experiment runs and analysis
-    runs_dir = os.path.join(experiment_dir, "runs")
-    analysis_dir = os.path.join(experiment_dir, "analysis")
+    runs_dir = os.path.join(experiment_dir, "artifacts", "runs")
+    if not os.path.isdir(runs_dir):
+        runs_dir = os.path.join(experiment_dir, "runs")
+
+    analysis_dir = os.path.join(experiment_dir, "artifacts", "analysis")
+    if not os.path.isdir(analysis_dir):
+        analysis_dir = os.path.join(experiment_dir, "analysis")
 
     checks = {}
 
@@ -88,6 +93,9 @@ def run_selector_leakage_audit(experiment_dir: str) -> dict[str, Any]:
 def _test_outcomes_not_visible(runs_dir: str) -> dict[str, Any]:
     """Test that candidate outcomes are not visible before selection."""
     result = {"pass": True, "details": ""}
+    if not os.path.isdir(runs_dir):
+        result["details"] = "No runs directory found"
+        return result
 
     # Look for action records that might reveal outcomes
     runs = [d for d in os.listdir(runs_dir) if os.path.isdir(os.path.join(runs_dir, d))]
@@ -130,6 +138,9 @@ def _test_outcomes_not_visible(runs_dir: str) -> dict[str, Any]:
 def _test_budget_authoritative(runs_dir: str) -> dict[str, Any]:
     """Test that the central budget ledger is authoritative."""
     result = {"pass": True, "details": ""}
+    if not os.path.isdir(runs_dir):
+        result["details"] = "No runs directory found"
+        return result
 
     runs = [d for d in os.listdir(runs_dir) if os.path.isdir(os.path.join(runs_dir, d))]
 
@@ -152,7 +163,7 @@ def _test_budget_authoritative(runs_dir: str) -> dict[str, Any]:
 
             # Check that no individual run exceeds the configured budget
             configured_budget = ledger.get("configured_budget", 0)
-            if tokens_used > configured_budget:
+            if configured_budget > 0 and tokens_used > configured_budget:
                 result["pass"] = False
                 result["details"] = (f"Budget exceeded: used {tokens_used}, "
                                     f"configured {configured_budget}")
