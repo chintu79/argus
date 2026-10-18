@@ -85,3 +85,42 @@ def test_viewer_cli_commands():
         assert html_res.exit_code == 0
         assert export_path.exists()
         assert export_path.stat().st_size > 1000
+
+
+def test_viewer_server_functions_and_alias():
+    """Verify run_viewer_server and start_viewer_server alias exist and handle HTTP requests."""
+    import socket
+    import threading
+    import urllib.request
+    from http.server import HTTPServer
+
+    from agent_eval.viewer.server import (
+        ViewerHTTPHandler,
+        run_viewer_server,
+        start_viewer_server,
+    )
+
+    assert start_viewer_server == run_viewer_server
+
+    with tempfile.TemporaryDirectory() as tmpdir:
+        summary = run_demo(budget_tokens=100, seed=1, output_dir=tmpdir, max_steps=2)
+        ViewerHTTPHandler.target_dir = Path(summary["artifact_dir"])
+
+        # Find free port
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+            s.bind(("", 0))
+            free_port = s.getsockname()[1]
+
+        httpd = HTTPServer(("127.0.0.1", free_port), ViewerHTTPHandler)
+        thread = threading.Thread(target=httpd.serve_forever)
+        thread.daemon = True
+        thread.start()
+
+        try:
+            with urllib.request.urlopen(f"http://127.0.0.1:{free_port}") as response:
+                assert response.status == 200
+                html = response.read().decode("utf-8")
+                assert "ARGUS Run Viewer" in html
+        finally:
+            httpd.shutdown()
+            httpd.server_close()

@@ -343,15 +343,34 @@ class ViewerHTTPHandler(BaseHTTPRequestHandler):
         pass
 
 
-def run_viewer_server(target_dir: Path | str, port: int = 8080) -> None:
+def run_viewer_server(
+    target_dir: Path | str, port: int = 8080, open_browser: bool = False
+) -> None:
     """Start minimal local HTTP server."""
     ViewerHTTPHandler.target_dir = Path(target_dir)
     server_address = ("127.0.0.1", port)
     httpd = HTTPServer(server_address, ViewerHTTPHandler)
-    logger.info("Serving ARGUS Results Viewer at http://127.0.0.1:%d", port)
+    url = f"http://127.0.0.1:{port}"
+    logger.info("Serving ARGUS Results Viewer at %s", url)
+    print(f"Serving ARGUS Results Viewer at {url}")
+    print("Press Ctrl+C to stop.")
+
+    if open_browser:
+        import webbrowser
+
+        try:
+            webbrowser.open(url)
+        except Exception as e:
+            logger.debug("Failed opening browser automatically: %s", e)
+
     try:
         httpd.serve_forever()
     except KeyboardInterrupt:
         logger.info("Shutting down viewer server.")
+        print("\nShutting down viewer server.")
     finally:
         httpd.server_close()
+
+
+# Alias for backwards and forwards compatibility
+start_viewer_server = run_viewer_server

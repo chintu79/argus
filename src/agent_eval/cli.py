@@ -470,9 +470,9 @@ def view_cmd(run_dir: str, terminal: bool, export_html: str | None, port: int, n
         return
 
     # Web viewer mode
-    from agent_eval.viewer.server import start_viewer_server
+    from agent_eval.viewer.server import run_viewer_server
 
-    start_viewer_server(path, port=port, open_browser=not no_browser)
+    run_viewer_server(path, port=port, open_browser=not no_browser)
 
 
 # ── Mount Subgroups ───────────────────────────────────────────────────────────
