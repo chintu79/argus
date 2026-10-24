@@ -84,6 +84,7 @@ def run_pairwise_comparisons(
                     # Independent groups test
                     try:
                         from scipy import stats as scipy_stats
+
                         stat, p = scipy_stats.mannwhitneyu(
                             a_values, b_values, alternative="two-sided"
                         )
@@ -116,25 +117,33 @@ def run_pairwise_comparisons(
 
                 # Build result dict
                 result: dict[str, Any] = {
-                    "test_statistic": test_result.statistic
-                    if test_result
-                    else None,
-                    "p_value": test_result.p_value
-                    if test_result
-                    else 1.0,
+                    "test_statistic": test_result.statistic if test_result else None,
+                    "p_value": test_result.p_value if test_result else 1.0,
                     "effect_size": delta,
                     "direction": direction,
                     "evidence_status": (
                         "SUPPORTED"
-                        if (test_result and test_result.p_value is not None and test_result.p_value < alpha)
+                        if (
+                            test_result
+                            and test_result.p_value is not None
+                            and test_result.p_value < alpha
+                        )
                         else "NOT_SUPPORTED"
-                        if (test_result and test_result.p_value is not None and test_result.p_value >= alpha)
+                        if (
+                            test_result
+                            and test_result.p_value is not None
+                            and test_result.p_value >= alpha
+                        )
                         else "INCONCLUSIVE"
                     ),
                 }
 
                 metric_results[comparison_key] = result
-                raw_pvalues.append(test_result.p_value if (test_result and test_result.p_value is not None) else 1.0)
+                raw_pvalues.append(
+                    test_result.p_value
+                    if (test_result and test_result.p_value is not None)
+                    else 1.0
+                )
 
         # Apply Holm correction to all p-values for this metric
         if raw_pvalues:

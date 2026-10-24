@@ -73,9 +73,7 @@ def run_to_dict(run: VerificationRun) -> dict[str, Any]:
         else None,
         "trajectory_id": run.trajectory_id,
         "target_matched": (
-            run.target_matched.value
-            if run.target_matched is not None
-            else None
+            run.target_matched.value if run.target_matched is not None else None
         ),
         "observed_signature": signature_to_dict(run.observed_signature)
         if run.observed_signature

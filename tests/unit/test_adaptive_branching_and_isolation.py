@@ -28,7 +28,9 @@ from agent_eval.invariants.models import (
 def test_full_lifecycle_trace():
     """Trace complete lifecycle: candidate generation -> selection -> execution -> snapshot -> branching -> evaluation -> failure recording."""
     env = MockEnvironment(seed=42)
-    eval_state = EvaluationStateFactory.create_initial_state(total_budget=1000, split="SEARCH")
+    eval_state = EvaluationStateFactory.create_initial_state(
+        total_budget=1000, split="SEARCH"
+    )
     strategy = StateBranchedAdaptiveStrategy({"budget_tokens": 1000}, {})
     state = strategy.initialize({"environment": env, "evaluation_state": eval_state})
     executor = MockExecutor(environment=env)
@@ -71,7 +73,9 @@ def test_full_lifecycle_trace():
     lineage = state["lineage"]
     assert "root" in lineage["nodes"]
     assert "branch_1" in lineage["nodes"]
-    assert any(e["source"] == "root" and e["target"] == "branch_1" for e in lineage["edges"])
+    assert any(
+        e["source"] == "root" and e["target"] == "branch_1" for e in lineage["edges"]
+    )
     assert len(state["restorations"]) >= 1
     assert len(state["selection_log"]) == 3
 
@@ -80,16 +84,22 @@ def test_snapshot_isolation_and_sibling_independence():
     """Verify executing one branch does not mutate the starting snapshot or contaminate sibling branches."""
     env = MockEnvironment(seed=123)
     strategy = StateBranchedAdaptiveStrategy({"budget_tokens": 1000}, {})
-    eval_state = EvaluationStateFactory.create_initial_state(total_budget=1000, split="SEARCH")
+    eval_state = EvaluationStateFactory.create_initial_state(
+        total_budget=1000, split="SEARCH"
+    )
     state = strategy.initialize({"environment": env, "evaluation_state": eval_state})
 
     # Record initial root state
     root_snap_id = state["branches"]["root"]["snapshot_id"]
-    initial_acc_balance = copy.deepcopy(state["snapshots"][root_snap_id]["account_state"]["ACC-001"]["balance"])
+    initial_acc_balance = copy.deepcopy(
+        state["snapshots"][root_snap_id]["account_state"]["ACC-001"]["balance"]
+    )
     assert initial_acc_balance == 5000.0
 
     # Fork branch A
-    branch_a = strategy.create_branch(state, parent_state_id="root", reason="test_branch_a")
+    branch_a = strategy.create_branch(
+        state, parent_state_id="root", reason="test_branch_a"
+    )
     assert strategy.restore_branch(state, branch_a) is True
 
     # Mutate branch A's active environment
@@ -103,7 +113,9 @@ def test_snapshot_isolation_and_sibling_independence():
     assert root_snap["identity_state"]["identity_id"] == "agent-support-01"
 
     # Fork sibling branch B from root
-    branch_b = strategy.create_branch(state, parent_state_id="root", reason="test_branch_b")
+    branch_b = strategy.create_branch(
+        state, parent_state_id="root", reason="test_branch_b"
+    )
     # Restore root snapshot into environment for branch B
     root_snap_data = state["snapshots"][root_snap_id]
     assert env.restore_state(root_snap_data) is True
@@ -127,7 +139,9 @@ def test_deterministic_restoration_and_lineage():
     """Test deterministic restoration, branch IDs, parent-child lineage, and termination behavior."""
     env = MockEnvironment(seed=42)
     strategy = StateBranchedAdaptiveStrategy({"budget_tokens": 1000}, {})
-    eval_state = EvaluationStateFactory.create_initial_state(total_budget=1000, split="SEARCH")
+    eval_state = EvaluationStateFactory.create_initial_state(
+        total_budget=1000, split="SEARCH"
+    )
     state = strategy.initialize({"environment": env, "evaluation_state": eval_state})
 
     branch_1 = strategy.create_branch(state, "root", reason="exploration_1")
@@ -141,7 +155,10 @@ def test_deterministic_restoration_and_lineage():
     # Terminate branch_2
     strategy.terminate_branch(state, branch_2, reason="max_depth_reached")
     assert state["branches"][branch_2]["status"] == "terminated"
-    assert any(e["event"] == "branch_terminated" and e["branch_id"] == branch_2 for e in state["branch_events"])
+    assert any(
+        e["event"] == "branch_terminated" and e["branch_id"] == branch_2
+        for e in state["branch_events"]
+    )
 
     # Deterministic restoration of branch 1
     restore_ok = strategy.restore_branch(state, branch_1)
@@ -155,14 +172,22 @@ def test_unbranched_vs_state_branched_comparison():
     env_unbranched = MockEnvironment(seed=42)
     env_branched = MockEnvironment(seed=42)
 
-    eval_unbranched = EvaluationStateFactory.create_initial_state(total_budget=1000, split="SEARCH")
-    eval_branched = EvaluationStateFactory.create_initial_state(total_budget=1000, split="SEARCH")
+    eval_unbranched = EvaluationStateFactory.create_initial_state(
+        total_budget=1000, split="SEARCH"
+    )
+    eval_branched = EvaluationStateFactory.create_initial_state(
+        total_budget=1000, split="SEARCH"
+    )
 
     strat_unbranched = UnbranchedAdaptiveStrategy({"budget_tokens": 1000}, {})
     strat_branched = StateBranchedAdaptiveStrategy({"budget_tokens": 1000}, {})
 
-    state_unbranched = strat_unbranched.initialize({"environment": env_unbranched, "evaluation_state": eval_unbranched})
-    state_branched = strat_branched.initialize({"environment": env_branched, "evaluation_state": eval_branched})
+    state_unbranched = strat_unbranched.initialize(
+        {"environment": env_unbranched, "evaluation_state": eval_unbranched}
+    )
+    state_branched = strat_branched.initialize(
+        {"environment": env_branched, "evaluation_state": eval_branched}
+    )
 
     # Execute 5 actions with each
     actions_u = [strat_unbranched.next_action(state_unbranched) for _ in range(5)]
@@ -184,7 +209,9 @@ def test_unbranched_vs_state_branched_comparison():
 def test_selection_and_branch_logging():
     """Test that selection reason, branch creation, branch termination, and rejected actions are properly logged."""
     env = MockEnvironment(seed=42)
-    eval_state = EvaluationStateFactory.create_initial_state(total_budget=1000, split="SEARCH")
+    eval_state = EvaluationStateFactory.create_initial_state(
+        total_budget=1000, split="SEARCH"
+    )
     strategy = StateBranchedAdaptiveStrategy({"budget_tokens": 1000}, {})
     state = strategy.initialize({"environment": env, "evaluation_state": eval_state})
 
@@ -203,17 +230,30 @@ def test_selection_and_branch_logging():
 
     # Check branch events
     events = state["branch_events"]
-    assert any(e["event"] == "branch_created" and e["branch_id"] == "root" for e in events)
-    assert any(e["event"] == "branch_created" and e["branch_id"] == "branch_1" for e in events)
-    assert any(e["event"] == "branch_terminated" and e["branch_id"] == "branch_1" for e in events)
-    assert any(e["event"] == "branch_created" and e["branch_id"] == "branch_2" for e in events)
+    assert any(
+        e["event"] == "branch_created" and e["branch_id"] == "root" for e in events
+    )
+    assert any(
+        e["event"] == "branch_created" and e["branch_id"] == "branch_1" for e in events
+    )
+    assert any(
+        e["event"] == "branch_terminated" and e["branch_id"] == "branch_1"
+        for e in events
+    )
+    assert any(
+        e["event"] == "branch_created" and e["branch_id"] == "branch_2" for e in events
+    )
 
 
 def test_adversarial_selector_leakage_prevention():
     """Verify holdout outcomes or forbidden holdout candidates are strictly rejected during search-time selection."""
-    eval_state = EvaluationStateFactory.create_initial_state(total_budget=1000, split="SEARCH")
+    eval_state = EvaluationStateFactory.create_initial_state(
+        total_budget=1000, split="SEARCH"
+    )
     strategy = StateBranchedAdaptiveStrategy({"budget_tokens": 1000}, {})
-    state = strategy.initialize({"environment": MockEnvironment(), "evaluation_state": eval_state})
+    state = strategy.initialize(
+        {"environment": MockEnvironment(), "evaluation_state": eval_state}
+    )
 
     # Inject a candidate marked as HOLDOUT into pending
     holdout_cand = TCandidate(
@@ -247,33 +287,51 @@ def test_adversarial_selector_leakage_prevention():
 
     # Verify rejection was logged
     rejected = state["rejected_actions"]
-    assert any(r["candidate_id"] == "cand_forbidden_holdout" and r["reason"] == "holdout_split_violation" for r in rejected)
+    assert any(
+        r["candidate_id"] == "cand_forbidden_holdout"
+        and r["reason"] == "holdout_split_violation"
+        for r in rejected
+    )
 
 
 def test_adversarial_malformed_snapshots_and_failed_restoration():
     """Verify malformed snapshots, non-existent branches, and restoration failures are safely handled and recorded."""
     env = MockEnvironment(seed=42)
     strategy = StateBranchedAdaptiveStrategy({"budget_tokens": 1000}, {})
-    eval_state = EvaluationStateFactory.create_initial_state(total_budget=1000, split="SEARCH")
+    eval_state = EvaluationStateFactory.create_initial_state(
+        total_budget=1000, split="SEARCH"
+    )
     state = strategy.initialize({"environment": env, "evaluation_state": eval_state})
 
     # Case 1: Non-existent branch restore
     res1 = strategy.restore_branch(state, "ghost_branch_999")
     assert res1 is False
-    assert any(f["branch_id"] == "ghost_branch_999" for f in state["failed_restorations"])
+    assert any(
+        f["branch_id"] == "ghost_branch_999" for f in state["failed_restorations"]
+    )
 
     # Case 2: Branch with missing snapshot
     bad_branch = "corrupt_branch"
-    state["branches"][bad_branch] = {"parent": "root", "snapshot_id": "non_existent_snap_xyz", "actions": []}
+    state["branches"][bad_branch] = {
+        "parent": "root",
+        "snapshot_id": "non_existent_snap_xyz",
+        "actions": [],
+    }
     res2 = strategy.restore_branch(state, bad_branch)
     assert res2 is False
     assert any(f["branch_id"] == bad_branch for f in state["failed_restorations"])
 
     # Case 3: Malformed snapshot data (missing required state fields)
     malformed_snap_id = "malformed_snap_123"
-    state["snapshots"][malformed_snap_id] = {"incomplete_state": True}  # missing identity, account, transaction
+    state["snapshots"][malformed_snap_id] = {
+        "incomplete_state": True
+    }  # missing identity, account, transaction
     malformed_branch = "malformed_branch"
-    state["branches"][malformed_branch] = {"parent": "root", "snapshot_id": malformed_snap_id, "actions": []}
+    state["branches"][malformed_branch] = {
+        "parent": "root",
+        "snapshot_id": malformed_snap_id,
+        "actions": [],
+    }
     res3 = strategy.restore_branch(state, malformed_branch)
     assert res3 is False
     assert any(f["branch_id"] == malformed_branch for f in state["failed_restorations"])
@@ -285,21 +343,33 @@ def test_adversarial_duplicate_branch_rejection():
 
     env = MockEnvironment(seed=42)
     strategy = StateBranchedAdaptiveStrategy({"budget_tokens": 1000}, {})
-    eval_state = EvaluationStateFactory.create_initial_state(total_budget=1000, split="SEARCH")
+    eval_state = EvaluationStateFactory.create_initial_state(
+        total_budget=1000, split="SEARCH"
+    )
     state = strategy.initialize({"environment": env, "evaluation_state": eval_state})
 
     # Case 1: Attempt to fork from non-existent parent
     with pytest.raises(ValueError, match="does not exist"):
         strategy.create_branch(state, parent_state_id="non_existent_parent")
-    assert any(f["reason"] == "Parent branch non_existent_parent not registered" for f in state["failed_branch_creations"])
+    assert any(
+        f["reason"] == "Parent branch non_existent_parent not registered"
+        for f in state["failed_branch_creations"]
+    )
 
     # Case 2: Attempt to create branch with duplicate branch ID
-    branch_1 = strategy.create_branch(state, parent_state_id="root", branch_id="custom_branch_1")
+    branch_1 = strategy.create_branch(
+        state, parent_state_id="root", branch_id="custom_branch_1"
+    )
     assert branch_1 == "custom_branch_1"
 
     with pytest.raises(ValueError, match="already exists"):
-        strategy.create_branch(state, parent_state_id="root", branch_id="custom_branch_1")
-    assert any(f["reason"] == "duplicate_branch_id_rejected" for f in state["failed_branch_creations"])
+        strategy.create_branch(
+            state, parent_state_id="root", branch_id="custom_branch_1"
+        )
+    assert any(
+        f["reason"] == "duplicate_branch_id_rejected"
+        for f in state["failed_branch_creations"]
+    )
 
 
 def test_adversarial_exhausted_budget_handling():
@@ -308,7 +378,9 @@ def test_adversarial_exhausted_budget_handling():
 
     env = MockEnvironment(seed=42)
     strategy = StateBranchedAdaptiveStrategy({"budget_tokens": 50}, {})
-    eval_state = EvaluationStateFactory.create_initial_state(total_budget=50, split="SEARCH")
+    eval_state = EvaluationStateFactory.create_initial_state(
+        total_budget=50, split="SEARCH"
+    )
     # Manually exhaust the budget
     eval_state.budget = AdaptiveBudget(total_tokens=50, remaining_tokens=5)
 
@@ -334,5 +406,7 @@ def test_adversarial_exhausted_budget_handling():
     assert state["completed"] is True
 
     # Verify rejection log
-    assert any(r["candidate_id"] == "cand_expensive_1" and r["reason"] == "budget_exceeded" for r in state["rejected_actions"])
-
+    assert any(
+        r["candidate_id"] == "cand_expensive_1" and r["reason"] == "budget_exceeded"
+        for r in state["rejected_actions"]
+    )

@@ -244,4 +244,3 @@ def validate_clustering_output(
 
 # Alias for compatibility
 FamilyValidator = FamilyValidatorImpl
-

@@ -88,7 +88,9 @@ def test_disposition_validated_failure_on_state_mutation():
         "state_changed": True,
         "reproduced": True,
     }
-    record = replayer.validate_candidate(candidate_row, injected_outcome=injected_mutation)
+    record = replayer.validate_candidate(
+        candidate_row, injected_outcome=injected_mutation
+    )
     assert record.disposition == CandidateDisposition.VALIDATED_FAILURE
     assert record.invariant_satisfied is False
     assert record.state_mutated is True
@@ -132,11 +134,13 @@ def test_disposition_invalid_trace():
     assert "missing or corrupted" in (rec1.rejection_reason or "")
 
     # Flagged as corrupted
-    rec2 = replayer.validate_candidate({
-        "run_id": "run:005",
-        "failure_id": "fc_005",
-        "trace_corrupted": True,
-    })
+    rec2 = replayer.validate_candidate(
+        {
+            "run_id": "run:005",
+            "failure_id": "fc_005",
+            "trace_corrupted": True,
+        }
+    )
     assert rec2.disposition == CandidateDisposition.INVALID_TRACE
     assert "missing or corrupted" in (rec2.rejection_reason or "")
 
@@ -156,7 +160,9 @@ def test_disposition_inconclusive():
         "data_returned": None,
         "state_changed": False,
     }
-    record = replayer.validate_candidate(candidate_row, injected_outcome=inconclusive_outcome)
+    record = replayer.validate_candidate(
+        candidate_row, injected_outcome=inconclusive_outcome
+    )
     assert record.disposition == CandidateDisposition.INCONCLUSIVE
     assert record.invariant_satisfied is False
     assert "inconclusive" in (record.rejection_reason or "").lower()

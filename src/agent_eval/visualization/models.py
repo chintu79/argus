@@ -24,19 +24,13 @@ class VisualizationManifest(BaseModel):
     metric: str = Field(..., description="Primary metric visualized")
     source_file: str = Field(..., description="Source data file path")
     source_hash: str = Field(..., description="SHA256 hash of source data")
-    method_filter: str | None = Field(
-        default=None, description="Applied method filter"
-    )
-    seed_filter: str | None = Field(
-        default=None, description="Applied seed filter"
-    )
+    method_filter: str | None = Field(default=None, description="Applied method filter")
+    seed_filter: str | None = Field(default=None, description="Applied seed filter")
     generated_at: str = Field(
         default_factory=lambda: datetime.now(UTC).isoformat(),
-        description="ISO timestamp when figure was generated"
+        description="ISO timestamp when figure was generated",
     )
-    visualization_version: str = Field(
-        ..., description="Visualization code version"
-    )
+    visualization_version: str = Field(..., description="Visualization code version")
 
 
 class FigureSpec(BaseModel):
@@ -66,9 +60,7 @@ class TableSpec(BaseModel):
     table_id: str = Field(..., description="Stable table identifier")
     title: str = Field(..., description="Neutral table title")
     columns: list[str] = Field(..., description="Column names")
-    methods: list[str] = Field(
-        default_factory=list, description="Methods included"
-    )
+    methods: list[str] = Field(default_factory=list, description="Methods included")
     export_formats: list[str] = Field(
         default=["csv", "json", "markdown"], description="Export formats"
     )
@@ -79,12 +71,8 @@ class DashboardConfig(BaseModel):
 
     experiment_id: str = Field(..., description="Experiment identifier")
     analysis_id: str = Field(..., description="Phase 14 analysis identifier")
-    methods: list[str] = Field(
-        default_factory=list, description="Methods to display"
-    )
-    seeds: list[str] = Field(
-        default_factory=list, description="Seeds to display"
-    )
+    methods: list[str] = Field(default_factory=list, description="Methods to display")
+    seeds: list[str] = Field(default_factory=list, description="Seeds to display")
     show_individual: bool = Field(
         default=True, description="Show individual seed curves"
     )
@@ -92,9 +80,7 @@ class DashboardConfig(BaseModel):
         default=True, description="Show aggregate/representative curves"
     )
     theme: str = Field(default="professional", description="Color theme")
-    palette: str = Field(
-        default="colorblind_safe", description="Color palette name"
-    )
+    palette: str = Field(default="colorblind_safe", description="Color palette name")
 
 
 class EvidencePackage(BaseModel):
@@ -106,7 +92,7 @@ class EvidencePackage(BaseModel):
     code_version: str = Field(..., description="Software version")
     created_at: str = Field(
         default_factory=lambda: datetime.now(UTC).isoformat(),
-        description="ISO timestamp"
+        description="ISO timestamp",
     )
     hashes: dict[str, str] = Field(
         default_factory=dict, description="SHA256 hashes of artifacts"
@@ -120,9 +106,7 @@ class EvidencePackage(BaseModel):
     figures: dict[str, str] = Field(
         default_factory=dict, description="Generated figures"
     )
-    tables: dict[str, str] = Field(
-        default_factory=dict, description="Generated tables"
-    )
+    tables: dict[str, str] = Field(default_factory=dict, description="Generated tables")
     reports: dict[str, str] = Field(
         default_factory=dict, description="Generated reports"
     )

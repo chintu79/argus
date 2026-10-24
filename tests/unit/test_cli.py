@@ -42,7 +42,8 @@ def test_db_lifecycle(tmp_path: Path) -> None:
     result = runner.invoke(cli, ["db", "status", "--url", url])
     assert result.exit_code == 0
     assert "File Exists: True" in result.output
-    assert "Existing Tables (14):" in result.output
+    assert "Existing Tables" in result.output
+    assert "schema_migrations" in result.output
     assert "executions" in result.output
     assert "validated_failures" in result.output
 

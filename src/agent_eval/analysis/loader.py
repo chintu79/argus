@@ -20,12 +20,8 @@ class RawDataHash(BaseModel):
     """Hash of raw data inputs for integrity verification."""
 
     hash: str = Field(..., description="SHA256 hash of concatenated raw inputs")
-    components: dict[str, str] = Field(
-        ..., description="Per-component hashes"
-    )
-    generated_at: str = Field(
-        ..., description="ISO timestamp when hash was generated"
-    )
+    components: dict[str, str] = Field(..., description="Per-component hashes")
+    generated_at: str = Field(..., description="ISO timestamp when hash was generated")
 
 
 class ExclusionRecord(BaseModel):
@@ -251,6 +247,7 @@ def load_experiment_data(raw_dir: str) -> RawExperimentData:
     is_valid_uniqueness, dup_list = validate_run_id_uniqueness(duplicates)
     if not is_valid_uniqueness:
         import warnings
+
         warnings.warn(
             f"Duplicate run IDs found: {dup_list}",
             stacklevel=2,

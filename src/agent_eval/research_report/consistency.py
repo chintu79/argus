@@ -47,7 +47,9 @@ class ConsistencyViolation(BaseModel):
 class ConsistencyReport(BaseModel):
     """Report of consistency validation for a research report."""
 
-    is_valid: bool = Field(default=True, description="Whether consistency checks passed")
+    is_valid: bool = Field(
+        default=True, description="Whether consistency checks passed"
+    )
     experiment_id: str = Field(..., description="Experiment identifier")
     analysis_id: str = Field(..., description="Phase 14 analysis ID")
     violations: list[ConsistencyViolation] = Field(
@@ -58,10 +60,12 @@ class ConsistencyReport(BaseModel):
     )
     generated_at: str = Field(
         default_factory=lambda: datetime.now(UTC).isoformat(),
-        description="When validation was performed"
+        description="When validation was performed",
     )
 
-    def add_fatal(self, category: str, detail: str, artifact: str, run_id: str | None = None):
+    def add_fatal(
+        self, category: str, detail: str, artifact: str, run_id: str | None = None
+    ):
         """Add a fatal consistency violation."""
         self.violations.append(
             ConsistencyViolation(
@@ -74,7 +78,9 @@ class ConsistencyReport(BaseModel):
         )
         self.is_valid = False
 
-    def add_warning(self, category: str, detail: str, artifact: str, run_id: str | None = None):
+    def add_warning(
+        self, category: str, detail: str, artifact: str, run_id: str | None = None
+    ):
         """Add a non-fatal warning."""
         self.violations.append(
             ConsistencyViolation(
@@ -181,6 +187,7 @@ def validate_report_consistency(
     manifest_path = artifacts.get("analysis_manifest", "")
     if manifest_path and os.path.exists(manifest_path):
         import json
+
         try:
             with open(manifest_path) as f:
                 manifest = json.load(f)
@@ -199,9 +206,11 @@ def validate_report_consistency(
             )
 
     # Check report directory for experiment ID consistency
-    report_manifest_path = os.path.join(report_dir, "report_manifest.json") if os.path.exists(
-        report_dir
-    ) else None
+    report_manifest_path = (
+        os.path.join(report_dir, "report_manifest.json")
+        if os.path.exists(report_dir)
+        else None
+    )
     if report_manifest_path and os.path.exists(report_manifest_path):
         try:
             with open(report_manifest_path) as f:
@@ -217,7 +226,9 @@ def validate_report_consistency(
             pass
 
     # Check that all reported figures exist
-    figures_dir = os.path.join(report_dir, "figures") if os.path.exists(report_dir) else None
+    figures_dir = (
+        os.path.join(report_dir, "figures") if os.path.exists(report_dir) else None
+    )
     if figures_dir and os.path.isdir(figures_dir):
         figure_files = set(os.listdir(figures_dir))
         # Check for common figure patterns
@@ -235,9 +246,11 @@ def validate_report_consistency(
                 pass
 
     # Check report manifest for completeness
-    report_manifest_path = os.path.join(report_dir, "report_manifest.json") if os.path.exists(
-        report_dir
-    ) else None
+    report_manifest_path = (
+        os.path.join(report_dir, "report_manifest.json")
+        if os.path.exists(report_dir)
+        else None
+    )
     if report_manifest_path and os.path.exists(report_manifest_path):
         try:
             with open(report_manifest_path) as f:

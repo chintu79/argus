@@ -55,6 +55,16 @@ def test_run_demo_produces_valid_artifacts():
         assert "root" in lineage["lineage"]["nodes"]
         assert len(lineage["snapshots"]) >= 1
 
+        # Check candidate detection & replay validation artifacts
+        assert summary["candidates_count"] >= 1
+        assert summary["validated_failures_count"] >= 1
+        assert (run_dir / "validation_records.json").exists()
+        with open(run_dir / "validation_records.json") as f:
+            val_records = json.load(f)
+        assert len(val_records) >= 1
+        dispositions = [v["disposition"] for v in val_records]
+        assert "VALIDATED_FAILURE" in dispositions
+
 
 def test_run_demo_cli_command():
     """Verify 'argus demo' CLI command executes and reports summary."""
@@ -64,9 +74,12 @@ def test_run_demo_cli_command():
             cli,
             [
                 "demo",
-                "--budget", "200",
-                "--seed", "99",
-                "--output-dir", tmpdir,
+                "--budget",
+                "200",
+                "--seed",
+                "99",
+                "--output-dir",
+                tmpdir,
                 "--view",
             ],
         )
@@ -74,3 +87,5 @@ def test_run_demo_cli_command():
         assert "ARGUS DEMO RUN COMPLETED" in result.output
         assert "ARGUS EXECUTION VIEWER" in result.output
         assert "Tokens Consumed:" in result.output
+        assert "FAILURE VALIDATION & REPLAY VERIFICATION" in result.output
+        assert "Candidates Replayed:" in result.output or "VALIDATED_FAILURE" in result.output

@@ -38,7 +38,10 @@ def test_cpf_computation():
 
 
 def test_ttff_computation():
-    assert compute_ttff({"validated_family_count": 2}, tokens_before_first_family=250) == 250.0
+    assert (
+        compute_ttff({"validated_family_count": 2}, tokens_before_first_family=250)
+        == 250.0
+    )
     # If no family discovered, TTFF is NULL (None)
     assert compute_ttff({"validated_family_count": 0}) is None
 
@@ -180,4 +183,3 @@ def test_stale_artifact_detection():
         # Check mtime
         is_stale = os.path.getmtime(summary_file) < os.path.getmtime(run_file)
         assert is_stale is True
-

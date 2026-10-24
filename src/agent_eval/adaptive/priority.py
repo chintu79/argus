@@ -102,9 +102,7 @@ class CoverageEstimator:
         weighted_sum = sum(s * w for s, w in zip(scores, weights))
         return min(1.0, max(0.0, weighted_sum / sum(weights)))
 
-    def _tool_coverage(
-        self, tool: str | None, state: AdaptiveEvaluationState
-    ) -> float:
+    def _tool_coverage(self, tool: str | None, state: AdaptiveEvaluationState) -> float:
         if not tool:
             return 0.5
         coverage = state.tool_coverage

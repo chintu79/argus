@@ -79,11 +79,13 @@ def plot_aufdc_distribution(
 
     # Set up the plot
     methods_with_data = [m for m in aufdc_by_method if aufdc_by_method[m]]
-    
+
     if not methods_with_data:
         figure_path = os.path.join(output_dir, f"{figure_id}.png")
         fig, ax = plt.subplots(figsize=(8, 6))
-        ax.text(0.5, 0.5, "No AUFDC data for selected methods", ha="center", va="center")
+        ax.text(
+            0.5, 0.5, "No AUFDC data for selected methods", ha="center", va="center"
+        )
         ax.axis("off")
         plt.tight_layout()
         plt.savefig(figure_path, dpi=300, bbox_inches="tight")
@@ -127,9 +129,13 @@ def plot_aufdc_distribution(
         if vals:
             median_val = statistics.median(vals)
             ax.plot(
-                method, median_val,
-                "s", color="white", markeredgewidth=2,
-                markersize=8, label=f"{method} median"
+                method,
+                median_val,
+                "s",
+                color="white",
+                markeredgewidth=2,
+                markersize=8,
+                label=f"{method} median",
             )
 
     ax.set_ylabel("AUFDC (Area Under Failure Discovery Curve)", fontsize=12)

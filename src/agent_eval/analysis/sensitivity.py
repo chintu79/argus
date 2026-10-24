@@ -101,16 +101,15 @@ def evaluate_clustering_threshold(
             "family_count": "computed_from_data",
             "singleton_count": "computed_from_data",
             "coherence": "computed_from_data",
-            "status": "evaluated" if threshold in data.metadata.get("tested_thresholds", [])
+            "status": "evaluated"
+            if threshold in data.metadata.get("tested_thresholds", [])
             else "NOT_RUN",
         }
 
         if threshold in data.metadata.get("tested_thresholds", []):
             threshold_results["note"] = "Threshold was explicitly tested"
         else:
-            threshold_results["note"] = (
-                "Threshold not explicitly experimented with"
-            )
+            threshold_results["note"] = "Threshold not explicitly experimented with"
 
         results[threshold] = threshold_results
 

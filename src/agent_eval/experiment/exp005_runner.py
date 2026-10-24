@@ -18,9 +18,10 @@ from pathlib import Path
 from typing import Any
 
 from agent_eval.experiment.preflight_gate import (
-    PROTOCOL_COMMIT,
+    EXECUTION_BASELINE_COMMIT,
     DispatcherExecutionError,
     EXP005ExecutionGate,
+    HistoricalArtifactOverwriteError,
     PreflightGateError,
     PreflightValidationResult,
     SnapshotIntegrityError,
@@ -29,7 +30,7 @@ from agent_eval.experiment.preflight_gate import (
 logger = logging.getLogger("exp005_runner")
 
 
-def get_git_tree_manifest(commit: str = PROTOCOL_COMMIT, repo_root: str | Path = ".") -> dict[str, str]:
+def get_git_tree_manifest(commit: str = EXECUTION_BASELINE_COMMIT, repo_root: str | Path = ".") -> dict[str, str]:
     """Retrieve mapping of relative file path to git blob SHA from commit tree."""
     res = subprocess.run(
         ["git", "ls-tree", "-r", commit],
@@ -48,7 +49,7 @@ def get_git_tree_manifest(commit: str = PROTOCOL_COMMIT, repo_root: str | Path =
     return manifest
 
 
-def verify_snapshot_manifest(snapshot_root: str | Path, commit: str = PROTOCOL_COMMIT, repo_root: str | Path = ".") -> dict[str, Any]:
+def verify_snapshot_manifest(snapshot_root: str | Path, commit: str = EXECUTION_BASELINE_COMMIT, repo_root: str | Path = ".") -> dict[str, Any]:
     """Verify extracted snapshot against the Git tree manifest of the approved commit.
     
     Ensures:
@@ -144,7 +145,7 @@ def set_snapshot_writable(snapshot_root: str | Path) -> None:
 def prepare_isolated_execution_snapshot(
     target_dir: str | Path,
     repo_root: str | Path = ".",
-    commit: str = PROTOCOL_COMMIT,
+    commit: str = EXECUTION_BASELINE_COMMIT,
     make_read_only: bool = True,
 ) -> Path:
     """Export the approved immutable protocol commit into an isolated directory.
@@ -228,7 +229,8 @@ def run_isolated_subprocess(
     snapshot_root: str | Path,
     entrypoint_script: str | Path,
     args: list[str] | None = None,
-    timeout: int = 120,
+    timeout: int = 1800,
+    commit: str = EXECUTION_BASELINE_COMMIT,
 ) -> DispatcherProcessResult:
     """Launch entrypoint in a fresh Python subprocess strictly isolated to the snapshot.
     
@@ -293,7 +295,7 @@ runpy.run_path("{entry_p!s}", run_name="__main__")
             stdout=(e.stdout or b"").decode("utf-8") if isinstance(e.stdout, bytes) else (e.stdout or ""),
             stderr=f"Execution timed out after {timeout} seconds",
             snapshot_path=str(snap_p),
-            commit=PROTOCOL_COMMIT,
+            commit=commit,
             command=cmd,
         )
     except Exception as e:
@@ -303,7 +305,7 @@ runpy.run_path("{entry_p!s}", run_name="__main__")
             stdout="",
             stderr=str(e),
             snapshot_path=str(snap_p),
-            commit=PROTOCOL_COMMIT,
+            commit=commit,
             command=cmd,
         )
 
@@ -328,7 +330,7 @@ runpy.run_path("{entry_p!s}", run_name="__main__")
         stdout=stdout,
         stderr=stderr,
         snapshot_path=str(snap_p),
-        commit=PROTOCOL_COMMIT,
+        commit=commit,
         command=cmd,
         critical_module_origins=module_origins,
     )
@@ -427,6 +429,7 @@ class EXP005Runner:
         args: list[str] | None = None,
         require_git_committed: bool = True,
         require_source_integrity: bool = False,
+        timeout: int = 1800,
     ) -> DispatcherProcessResult:
         """Execute a target entrypoint inside a verified isolated snapshot."""
         gate_result = self.preflight_check(
@@ -436,11 +439,11 @@ class EXP005Runner:
         if not gate_result.overall_passed:
             raise PreflightGateError(f"Preflight gate check failed: {gate_result.errors}")
 
-        # Extract and verify snapshot
+        # Extract and verify snapshot from approved execution baseline commit
         snap_p = prepare_isolated_execution_snapshot(
             target_dir=snapshot_dir,
             repo_root=self.repo_root,
-            commit=PROTOCOL_COMMIT,
+            commit=EXECUTION_BASELINE_COMMIT,
             make_read_only=True,
         )
 
@@ -449,6 +452,8 @@ class EXP005Runner:
                 snapshot_root=snap_p,
                 entrypoint_script=entrypoint_script,
                 args=args,
+                timeout=timeout,
+                commit=EXECUTION_BASELINE_COMMIT,
             )
             return res
         finally:
@@ -460,11 +465,15 @@ class EXP005Runner:
         require_git_committed: bool = True,
         require_source_integrity: bool = False,
         fixture_entrypoint: str | Path | None = None,
+        authorized: bool = False,
+        orchestrator_entrypoint: str | Path | None = None,
+        timeout: int = 1800,
     ) -> DispatcherProcessResult | None:
         """Execute under strict preflight gate and isolated snapshot dispatch.
         
         If fixture_entrypoint is provided, dispatches harmless fixture via isolated snapshot.
-        If live confirmatory run is attempted without a test fixture, execution is disabled.
+        If authorized is False, raises RuntimeError to preserve fail-closed preflight safety.
+        If authorized is True, dispatches the approved confirmatory study inside the isolated snapshot.
         """
         gate_result = self.preflight_check(
             require_git_committed=require_git_committed,
@@ -480,7 +489,34 @@ class EXP005Runner:
                     entrypoint_script=fixture_entrypoint,
                     require_git_committed=require_git_committed,
                     require_source_integrity=require_source_integrity,
+                    timeout=timeout,
                 )
 
-        # In Phase 27A, live confirmatory execution is strictly forbidden
-        raise RuntimeError("Confirmatory execution is disabled in preflight verification mode.")
+        if not authorized:
+            # In Phase 27A/28F preflight verification mode, live confirmatory execution is strictly forbidden
+            raise RuntimeError("Confirmatory execution is disabled in preflight verification mode.")
+
+        # Guard against overwriting an already finalized study
+        out_dir = Path(self.arm_config.get("output_dir", ""))
+        if (out_dir / "manifest.json").exists():
+            raise HistoricalArtifactOverwriteError(
+                f"Target output directory {out_dir} already contains a completed study manifest. "
+                "Confirmatory execution cannot overwrite finalized experimental evidence."
+            )
+
+        # Authorized execution inside isolated snapshot
+        target_entrypoint = orchestrator_entrypoint or Path("artifacts/orchestrators/run_exp005_confirmatory.py")
+        with tempfile.TemporaryDirectory() as td:
+            return self.execute_in_isolated_snapshot(
+                snapshot_dir=td,
+                entrypoint_script=target_entrypoint,
+                args=[
+                    "--arm-key", self.arm_key,
+                    "--arm-config", str(self.arm_config_path.resolve()),
+                    "--protocol", str(self.protocol_path.resolve()),
+                    "--repo-root", str(self.repo_root.resolve()),
+                ],
+                require_git_committed=require_git_committed,
+                require_source_integrity=require_source_integrity,
+                timeout=timeout,
+            )

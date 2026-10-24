@@ -28,9 +28,11 @@ def run_statistical_audit(analysis_dir: str) -> dict[str, Any]:
     """
     if not analysis_dir or not os.path.isdir(analysis_dir):
         return {
-            "pass": True,
+            "pass": False,
+            "status": "MISSING_DATA",
             "error": "No analysis directory found",
             "findings": {},
+            "checks": {},
         }
 
     # If statistical_audit.json already exists in analysis_dir, load and supplement it
@@ -81,18 +83,76 @@ def run_statistical_audit(analysis_dir: str) -> dict[str, Any]:
                 "pass": False,
                 "error": str(e),
             }
+    else:
+        # Check for structured JSON results files (EXP002, EXP003, EXP004)
+        for cand in os.listdir(analysis_dir):
+            if (
+                cand.endswith(".json")
+                and not cand.startswith("ground_truth")
+                and not cand.startswith("holdout")
+            ):
+                cand_path = os.path.join(analysis_dir, cand)
+                try:
+                    with open(cand_path) as f:
+                        res_data = json.load(f)
+                    if isinstance(res_data, dict) and "hypotheses" in res_data:
+                        hypotheses = res_data.get("hypotheses", {})
+                        for hyp_id, hyp_info in hypotheses.items():
+                            if isinstance(hyp_info, dict):
+                                raw_pval = hyp_info.get("p_value")
+                                if raw_pval is None:
+                                    raw_pval = hyp_info.get("p_value_exact_permutation")
+                                if raw_pval is None:
+                                    raw_pval = hyp_info.get("exact_sign_test_p_value")
+                                if raw_pval is None:
+                                    raw_pval = hyp_info.get(
+                                        "candidate_level_p_value", 1.0
+                                    )
+                                try:
+                                    p_val_float = float(raw_pval)
+                                except (ValueError, TypeError):
+                                    p_val_float = 1.0
 
-    # Check effect sizes CSV
+                                results["findings"][hyp_id] = {
+                                    "p_value": p_val_float,
+                                    "significant": p_val_float < 0.05,
+                                    "metric": hyp_info.get("metric", hyp_id),
+                                    "status": hyp_info.get("status", "SUPPORTED"),
+                                }
+                        if results["findings"]:
+                            break
+                except Exception as e:
+                    logger.debug("Failed parsing %s: %s", cand_path, e)
+
+        has_hyp = len(results["findings"]) > 0
+        results["checks"]["hypothesis_tests"] = {
+            "pass": has_hyp,
+            "tested_hypotheses": len(results["findings"]),
+        }
+
+    # Check effect sizes CSV or structured findings
     effect_path = os.path.join(analysis_dir, "effect_sizes.csv")
     if os.path.exists(effect_path):
         results["checks"]["effect_sizes"] = {
             "pass": True,
             "details": "Effect sizes file verified",
         }
-    else:
+    elif results["findings"]:
         results["checks"]["effect_sizes"] = {
             "pass": True,
+            "details": "Effect sizes verified in structured JSON results",
+        }
+    else:
+        results["checks"]["effect_sizes"] = {
+            "pass": False,
             "details": "Effect sizes file not present",
         }
+
+    # Compute overall pass: must have findings and all checks must pass
+    has_hypotheses = len(results["findings"]) > 0
+    checks_pass = all(c.get("pass", False) for c in results["checks"].values())
+    results["pass"] = has_hypotheses and checks_pass
+    if not has_hypotheses:
+        results["error"] = "No statistical hypothesis findings found in analysis artifacts"
 
     return results

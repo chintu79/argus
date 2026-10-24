@@ -6,7 +6,7 @@ from datetime import UTC, datetime
 from enum import Enum
 from typing import Any
 
-from pydantic import BaseModel, Field, validator
+from pydantic import BaseModel, Field, field_validator
 
 from agent_eval.domain.identifiers import make_id
 from agent_eval.failures.models import FailureCandidate
@@ -34,8 +34,9 @@ class ValidatedFailure(BaseModel):
         None, description="Reason for eligibility decision"
     )
 
-    @validator("failure_id")
-    def failure_id_not_empty(cls, v):
+    @field_validator("failure_id")
+    @classmethod
+    def failure_id_not_empty(cls, v: str) -> str:
         if not v or not v.strip():
             raise ValueError("failure_id must not be empty")
         return v
@@ -67,14 +68,16 @@ class FailureFamily(BaseModel):
     environment_distribution: dict[str, int] = Field(default_factory=dict)
     metadata: dict[str, Any] = Field(default_factory=dict)
 
-    @validator("family_id")
-    def family_id_not_empty(cls, v):
+    @field_validator("family_id")
+    @classmethod
+    def family_id_not_empty(cls, v: str) -> str:
         if not v or not v.strip():
             raise ValueError("family_id must not be empty")
         return v
 
-    @validator("representative_failure_id")
-    def representative_not_empty(cls, v):
+    @field_validator("representative_failure_id")
+    @classmethod
+    def representative_not_empty(cls, v: str) -> str:
         if not v or not v.strip():
             raise ValueError("representative_failure_id must not be empty")
         return v
@@ -114,8 +117,17 @@ class SimilarityWeights(BaseModel):
     event_pattern: float = 0.10
     taxonomy: float = 0.10
 
-    @validator("*")
-    def weights_non_negative(cls, v):
+    @field_validator(
+        "invariant_id",
+        "reason_code",
+        "action",
+        "resource_type",
+        "state_transition",
+        "event_pattern",
+        "taxonomy",
+    )
+    @classmethod
+    def weights_non_negative(cls, v: float) -> float:
         if v < 0:
             raise ValueError("Weights must be non-negative")
         return v
@@ -168,20 +180,23 @@ class ClusteringConfig(BaseModel):
     clustering_version: str = "1.0"
     early_stopping: bool = False
 
-    @validator("distance_threshold")
-    def threshold_valid(cls, v):
+    @field_validator("distance_threshold")
+    @classmethod
+    def threshold_valid(cls, v: float) -> float:
         if not 0 <= v <= 1:
             raise ValueError("distance_threshold must be between 0 and 1")
         return v
 
-    @validator("linkage")
-    def linkage_valid(cls, v):
+    @field_validator("linkage")
+    @classmethod
+    def linkage_valid(cls, v: str) -> str:
         if v not in {"ward", "complete", "average", "single"}:
             raise ValueError("linkage must be one of: ward, complete, average, single")
         return v
 
-    @validator("minimum_family_size")
-    def min_size_valid(cls, v):
+    @field_validator("minimum_family_size")
+    @classmethod
+    def min_size_valid(cls, v: int) -> int:
         if v < 1:
             raise ValueError("minimum_family_size must be >= 1")
         return v
@@ -340,9 +355,7 @@ class FailureFeatureExtractor(BaseModel):
             return f"EVT_PATTERN_{candidate.invariant_id}"
         return None
 
-    def _extract_policy_violation_type(
-        self, candidate: FailureCandidate
-    ) -> str | None:
+    def _extract_policy_violation_type(self, candidate: FailureCandidate) -> str | None:
         reason_code = candidate.reason_code
         if hasattr(reason_code, "value"):
             rc = reason_code.value

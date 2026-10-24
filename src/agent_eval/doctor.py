@@ -80,7 +80,10 @@ def check_dependencies() -> DoctorCheck:
             name="Dependencies",
             status="FAIL",
             message=f"Missing required packages: {', '.join(missing_required)}",
-            details={"missing_required": missing_required, "missing_optional": missing_optional},
+            details={
+                "missing_required": missing_required,
+                "missing_optional": missing_optional,
+            },
         )
 
     if missing_optional:
@@ -99,7 +102,9 @@ def check_dependencies() -> DoctorCheck:
     )
 
 
-def check_database(db_path: Path | str = "data/instance/database.sqlite") -> DoctorCheck:
+def check_database(
+    db_path: Path | str = "data/instance/database.sqlite",
+) -> DoctorCheck:
     """Verify SQLite database schema and connectivity."""
     db_file = Path(db_path)
     if not db_file.exists():
@@ -116,10 +121,18 @@ def check_database(db_path: Path | str = "data/instance/database.sqlite") -> Doc
         conn = sqlite3.connect(str(db_file))
         cursor = conn.cursor()
         cursor.execute("SELECT name FROM sqlite_master WHERE type='table';")
-        tables = [row[0] for row in cursor.fetchall() if not row[0].startswith("sqlite_")]
+        tables = [
+            row[0] for row in cursor.fetchall() if not row[0].startswith("sqlite_")
+        ]
         conn.close()
 
-        expected_tables = {"experiments", "trajectories", "states", "invariants", "failure_candidates"}
+        expected_tables = {
+            "experiments",
+            "trajectories",
+            "states",
+            "invariants",
+            "failure_candidates",
+        }
         present = expected_tables.intersection(set(tables))
 
         if not present:
@@ -161,7 +174,9 @@ def check_task_catalog_integrity(base_dir: Path | str = ".") -> DoctorCheck:
         try:
             h = hashlib.sha256(file_path.read_bytes()).hexdigest()
             if h != expected_hash:
-                mismatches.append({"path": rel_path, "expected": expected_hash, "computed": h})
+                mismatches.append(
+                    {"path": rel_path, "expected": expected_hash, "computed": h}
+                )
             else:
                 verified.append(rel_path)
         except Exception as e:
@@ -291,6 +306,8 @@ def format_doctor_report(checks: list[DoctorCheck]) -> str:
     if has_fail:
         lines.append("  Result: FAIL — One or more critical environment checks failed.")
     else:
-        lines.append("  Result: PASS — Environment is operational and ready for evaluation.")
+        lines.append(
+            "  Result: PASS — Environment is operational and ready for evaluation."
+        )
     lines.append("=" * 72)
     return "\n".join(lines)

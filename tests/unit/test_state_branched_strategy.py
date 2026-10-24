@@ -6,7 +6,10 @@ class DummyEnvironment:
     def __init__(self):
         self.state = {
             "identity_state": {"identity_id": "test-agent", "roles": ["support"]},
-            "authorization_state": {"authorizations": ["customer.read"], "last_decision": "ALLOW"},
+            "authorization_state": {
+                "authorizations": ["customer.read"],
+                "last_decision": "ALLOW",
+            },
             "account_state": {"ACC-001": {"balance": 1000.0}},
             "transaction_state": {},
         }
@@ -19,7 +22,9 @@ def test_state_branched_strategy_execution():
     env = DummyEnvironment()
     condition = {"budget_tokens": 1000, "random_seed": 42}
     strategy = StateBranchedAdaptiveStrategy(condition, {})
-    eval_state = EvaluationStateFactory.create_initial_state(total_budget=1000, split="SEARCH")
+    eval_state = EvaluationStateFactory.create_initial_state(
+        total_budget=1000, split="SEARCH"
+    )
     context = {"environment": env, "evaluation_state": eval_state}
     state = strategy.initialize(context)
 

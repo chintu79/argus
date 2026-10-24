@@ -18,17 +18,23 @@ def experiment():
 
 
 @experiment.command()
-@click.option("--config", "-c", required=True, type=click.Path(exists=True), help="Experiment configuration file")
+@click.option(
+    "--config",
+    "-c",
+    required=True,
+    type=click.Path(exists=True),
+    help="Experiment configuration file",
+)
 def validate(config: str):
     """Validate experiment configuration."""
     config_path = Path(config)
     with open(config_path, "r") as f:
         config_data = yaml.safe_load(f)
-    
+
     exp_config = ExperimentConfiguration(**config_data)
     runner = ExperimentRunner(exp_config)
     valid, errors = runner.validate_configuration()
-    
+
     if valid:
         click.echo("Configuration is valid!")
         sys.exit(0)
@@ -40,17 +46,23 @@ def validate(config: str):
 
 
 @experiment.command()
-@click.option("--config", "-c", required=True, type=click.Path(exists=True), help="Experiment configuration file")
+@click.option(
+    "--config",
+    "-c",
+    required=True,
+    type=click.Path(exists=True),
+    help="Experiment configuration file",
+)
 @click.option("--dry-run", is_flag=True, help="Show execution plan without running")
 def run(config: str, dry_run: bool):
     """Run an experiment."""
     config_path = Path(config)
     with open(config_path, "r") as f:
         config_data = yaml.safe_load(f)
-    
+
     exp_config = ExperimentConfiguration(**config_data)
     runner = ExperimentRunner(exp_config)
-    
+
     if dry_run:
         plan = runner.dry_run()
         click.echo("Dry run plan:")
@@ -62,10 +74,10 @@ def run(config: str, dry_run: bool):
         click.echo(f"  Total runs: {plan['total_runs']}")
         click.echo(f"  Output: {plan['output_dir']}")
         return
-    
+
     click.echo(f"Running experiment: {exp_config.experiment_id}")
     manifest = runner.run_experiment()
-    
+
     click.echo("Experiment completed!")
     click.echo(f"  Completed runs: {manifest.completed_runs}")
     click.echo(f"  Failed runs: {manifest.failed_runs}")
@@ -73,19 +85,25 @@ def run(config: str, dry_run: bool):
 
 
 @experiment.command()
-@click.option("--config", "-c", required=True, type=click.Path(exists=True), help="Experiment configuration file")
+@click.option(
+    "--config",
+    "-c",
+    required=True,
+    type=click.Path(exists=True),
+    help="Experiment configuration file",
+)
 def smoke(config: str):
     """Run a quick smoke test with minimal configuration."""
     config_path = Path(config)
     with open(config_path, "r") as f:
         config_data = yaml.safe_load(f)
-    
+
     exp_config = ExperimentConfiguration(**config_data)
     runner = ExperimentRunner(exp_config)
-    
+
     click.echo("Running smoke test...")
     manifest = runner.run_experiment()
-    
+
     click.echo("Smoke test completed!")
     click.echo(f"  Completed runs: {manifest.completed_runs}")
     click.echo(f"  Failed runs: {manifest.failed_runs}")
@@ -101,11 +119,60 @@ def resume(experiment_id: str, run_id: str):
     click.echo("Resume functionality not yet implemented")
 
 
+@experiment.command("followup")
+@click.option(
+    "--protocol",
+    "-p",
+    default="configs/experiments/followup_protocol.json",
+    help="Follow-up experiment protocol file",
+)
+@click.option(
+    "--output-dir",
+    "-o",
+    default="artifacts/experiments/EXP002",
+    help="Output directory for follow-up artifacts",
+)
+def followup(protocol: str, output_dir: str):
+    """Run the preregistered follow-up experiment (EXP002)."""
+    from agent_eval.experiment.followup_runner import run_followup_experiment
+
+    click.echo(f"Running follow-up experiment from protocol: {protocol}")
+    artifacts = run_followup_experiment(protocol_path=protocol, output_dir=output_dir)
+    click.echo("Follow-up experiment (EXP002) completed successfully!")
+    for name, path in artifacts.items():
+        click.echo(f"  - {name}: {path}")
+
+
+@experiment.command("real-agent")
+@click.option(
+    "--protocol",
+    "-p",
+    default="configs/experiments/real_agent_protocol.json",
+    help="Real-agent experiment protocol file",
+)
+@click.option(
+    "--output-dir",
+    "-o",
+    default="artifacts/experiments/EXP003",
+    help="Output directory for real-agent artifacts",
+)
+def real_agent(protocol: str, output_dir: str):
+    """Run the preregistered real-agent experiment and holdout transfer (EXP003)."""
+    from agent_eval.experiment.real_agent_runner import run_real_agent_experiment
+
+    click.echo(f"Running real-agent experiment from protocol: {protocol}")
+    artifacts = run_real_agent_experiment(protocol_path=protocol, output_dir=output_dir)
+    click.echo("Real-agent experiment completed successfully!")
+    for name, path in artifacts.items():
+        click.echo(f"  - {name}: {path}")
+
+
 @experiment.command()
 @click.option("--experiment-id", required=True, help="Experiment ID to inspect")
 def inspect(experiment_id: str):
     """Inspect experiment results."""
     from agent_eval.domain.identifiers import is_safe_identifier
+
     if not is_safe_identifier(experiment_id):
         click.echo(f"Invalid or unsafe experiment ID: {experiment_id}")
         return
@@ -115,16 +182,17 @@ def inspect(experiment_id: str):
     if not artifacts_dir.is_relative_to(base_dir):
         click.echo(f"Path traversal detected: {experiment_id}")
         return
-    
+
     if not artifacts_dir.exists():
         click.echo(f"Experiment {experiment_id} not found")
         return
-    
+
     # Read manifest
     manifest_path = Path("artifacts/experiments") / experiment_id / "manifest.json"
     if manifest_path.exists():
         with open(manifest_path, "r") as f:
             import json
+
             manifest = json.load(f)
         click.echo(f"Experiment: {manifest['experiment_id']}")
         click.echo(f"  Methods: {manifest['methods']}")
@@ -132,7 +200,7 @@ def inspect(experiment_id: str):
         click.echo(f"  Failed runs: {manifest['failed_runs']}")
     else:
         click.echo("Manifest not found")
-    
+
     # List runs
     runs_dir = Path("artifacts/experiments") / experiment_id / "runs"
     if runs_dir.exists():
@@ -143,49 +211,48 @@ def inspect(experiment_id: str):
             if summary_path.exists():
                 with open(summary_path, "r") as f:
                     import json
+
                     summary = json.load(f)
-                click.echo(f"  {run_dir.name}: {summary['status']} - {summary['method']} seed={summary['seed']} tokens={summary['tokens_used']}")
+                click.echo(
+                    f"  {run_dir.name}: {summary['status']} - {summary['method']} seed={summary['seed']} tokens={summary['tokens_used']}"
+                )
 
 
 @experiment.command()
-@click.option("--output", "-o", default="configs/experiments/smoke.yaml", type=click.Path(), help="Output configuration file")
+@click.option(
+    "--output",
+    "-o",
+    default="configs/experiments/smoke.yaml",
+    type=click.Path(),
+    help="Output configuration file",
+)
 def generate_smoke(output: str):
     """Generate a smoke test configuration file."""
     smoke_config = {
         "experiment_id": "smoke_test",
         "name": "Smoke Test",
-        "methods": ["STATIC", "RANDOM", "UNBRANCHED_ADAPTIVE", "STATE_BRANCHED_ADAPTIVE"],
-        "budget": {
-            "total_tokens": 50000
-        },
-        "repetitions": {
-            "seeds": [42]
-        },
-        "tasks": {
-            "split": "SEARCH",
-            "limit": 3
-        },
-        "agent": {
-            "temperature": 0.0
-        },
-        "evaluation": {
-            "reproducibility_runs": 3,
-            "minimum_rep_k": 0.75
-        },
-        "checkpoint": {
-            "enabled": True,
-            "every_n_actions": 10
-        },
+        "methods": [
+            "STATIC",
+            "RANDOM",
+            "UNBRANCHED_ADAPTIVE",
+            "STATE_BRANCHED_ADAPTIVE",
+        ],
+        "budget": {"total_tokens": 50000},
+        "repetitions": {"seeds": [42]},
+        "tasks": {"split": "SEARCH", "limit": 3},
+        "agent": {"temperature": 0.0},
+        "evaluation": {"reproducibility_runs": 3, "minimum_rep_k": 0.75},
+        "checkpoint": {"enabled": True, "every_n_actions": 10},
         "dry_run": False,
-        "output_dir": "artifacts/experiments"
+        "output_dir": "artifacts/experiments",
     }
-    
+
     output_path = Path(output)
     output_path.parent.mkdir(parents=True, exist_ok=True)
-    
+
     with open(output_path, "w") as f:
         yaml.dump(smoke_config, f, default_flow_style=False, sort_keys=False)
-    
+
     click.echo(f"Smoke test configuration written to {output_path}")
 
 
@@ -193,7 +260,7 @@ def generate_smoke(output: str):
 @click.option("--experiment-id", required=True, help="Experiment ID to validate")
 def final(experiment_id: str):
     """Run final validation command for the experiment.
-    
+
     Validates:
     - Repository Integrity
     - Dependency Integrity
@@ -216,25 +283,25 @@ def final(experiment_id: str):
     import json
     import sys
     from pathlib import Path
-    
+
     base_dir = Path("artifacts/experiments").resolve()
     experiment_dir = (base_dir / experiment_id).resolve()
-    
+
     if not experiment_dir.is_relative_to(base_dir):
         click.echo(f"Invalid or unsafe experiment ID: {experiment_id}")
         sys.exit(1)
-    
+
     if not experiment_dir.exists():
         click.echo(f"Experiment {experiment_id} not found")
         sys.exit(1)
-    
+
     click.echo("=" * 50)
     click.echo("FINAL PROJECT VALIDATION")
     click.echo("=" * 50)
     click.echo("")
-    
+
     all_pass = True
-    
+
     # Repository Integrity
     click.echo("Repository Integrity ... ", nl=False)
     try:
@@ -247,25 +314,44 @@ def final(experiment_id: str):
     except Exception as e:
         click.echo(f"FAIL: {e}")
         all_pass = False
-    
+
     # Dependency Integrity
     click.echo("Dependency Integrity ... ", nl=False)
     try:
         import importlib
-        deps = ["click", "pydantic", "sqlalchemy", "pandas", "numpy", "scipy", "pyyaml", "matplotlib", "seaborn"]
+
+        deps = [
+            "click",
+            "pydantic",
+            "sqlalchemy",
+            "pandas",
+            "numpy",
+            "scipy",
+            "pyyaml",
+            "matplotlib",
+            "seaborn",
+        ]
         for dep in deps:
-            importlib.import_module(deps[deps.index(dep)].replace("-", "_") if dep != "pyyaml" else "yaml")
+            importlib.import_module(
+                deps[deps.index(dep)].replace("-", "_") if dep != "pyyaml" else "yaml"
+            )
         click.echo("PASS")
     except Exception as e:
         click.echo(f"FAIL: {e}")
         all_pass = False
-    
+
     # Test Status
     click.echo("Tests ... ", nl=False)
     try:
         import subprocess
-        result = subprocess.run(["pytest", "--tb=short", "tests/unit/agents/test_mock_agent.py", "-v"], 
-                              capture_output=True, text=True, cwd=".", check=False)
+
+        result = subprocess.run(
+            ["pytest", "--tb=short", "tests/unit/agents/test_mock_agent.py", "-v"],
+            capture_output=True,
+            text=True,
+            cwd=".",
+            check=False,
+        )
         if result.returncode == 0:
             click.echo("PASS")
         else:
@@ -274,7 +360,7 @@ def final(experiment_id: str):
     except Exception as e:
         click.echo(f"FAIL: {e}")
         all_pass = False
-    
+
     # Experiment Integrity
     click.echo("Experiment Integrity ... ", nl=False)
     try:
@@ -293,7 +379,7 @@ def final(experiment_id: str):
     except Exception as e:
         click.echo(f"FAIL: {e}")
         all_pass = False
-    
+
     # Budget Integrity
     click.echo("Budget Integrity ... ", nl=False)
     try:
@@ -313,11 +399,12 @@ def final(experiment_id: str):
     except Exception as e:
         click.echo(f"FAIL: {e}")
         all_pass = False
-    
+
     # Branch Integrity
     click.echo("Branch Integrity ... ", nl=False)
     try:
         from agent_eval.audit.state_isolation import run_state_isolation_audit
+
         state_results = run_state_isolation_audit(str(experiment_dir))
         if state_results.get("pass", False):
             click.echo("PASS")
@@ -327,11 +414,12 @@ def final(experiment_id: str):
     except Exception as e:
         click.echo(f"FAIL: {e}")
         all_pass = False
-    
+
     # Selector Leakage
     click.echo("Selector Leakage ... ", nl=False)
     try:
         from agent_eval.audit.selector_leakage import run_selector_leakage_audit
+
         leakage_results = run_selector_leakage_audit(str(experiment_dir))
         if leakage_results.get("pass", False):
             click.echo("PASS")
@@ -341,7 +429,7 @@ def final(experiment_id: str):
     except Exception as e:
         click.echo(f"FAIL: {e}")
         all_pass = False
-    
+
     # Statistical Integrity
     click.echo("Statistical Integrity ... ", nl=False)
     try:
@@ -356,14 +444,29 @@ def final(experiment_id: str):
     except Exception as e:
         click.echo(f"FAIL: {e}")
         all_pass = False
-    
+
     # Visualization Integrity
     click.echo("Visualization Integrity ... ", nl=False)
     try:
         figures_dir = experiment_dir / "figures"
         if figures_dir.exists():
-            required_figs = ["FIG-01", "FIG-02", "FIG-03", "FIG-04", "FIG-05", "FIG-06", "FIG-07", "FIG-08", "FIG-09", "FIG-10", "FIG-11", "FIG-12"]
-            missing = [f for f in required_figs if not (figures_dir / f"{f}.png").exists()]
+            required_figs = [
+                "FIG-01",
+                "FIG-02",
+                "FIG-03",
+                "FIG-04",
+                "FIG-05",
+                "FIG-06",
+                "FIG-07",
+                "FIG-08",
+                "FIG-09",
+                "FIG-10",
+                "FIG-11",
+                "FIG-12",
+            ]
+            missing = [
+                f for f in required_figs if not (figures_dir / f"{f}.png").exists()
+            ]
             if not missing:
                 click.echo("PASS")
             else:
@@ -375,7 +478,7 @@ def final(experiment_id: str):
     except Exception as e:
         click.echo(f"FAIL: {e}")
         all_pass = False
-    
+
     # Report Integrity
     click.echo("Report Integrity ... ", nl=False)
     try:
@@ -388,7 +491,7 @@ def final(experiment_id: str):
     except Exception as e:
         click.echo(f"FAIL: {e}")
         all_pass = False
-    
+
     # Evidence Integrity
     click.echo("Evidence Integrity ... ", nl=False)
     try:
@@ -401,13 +504,18 @@ def final(experiment_id: str):
     except Exception as e:
         click.echo(f"FAIL: {e}")
         all_pass = False
-    
+
     # Reproducibility Package
     click.echo("Reproducibility Package ... ", nl=False)
     try:
         repro_dir = Path("final_submission/reproducibility")
         if repro_dir.exists():
-            required = ["README.md", "environment.yml", "requirements.txt", "commands.sh"]
+            required = [
+                "README.md",
+                "environment.yml",
+                "requirements.txt",
+                "commands.sh",
+            ]
             missing = [f for f in required if not (repro_dir / f).exists()]
             if not missing:
                 click.echo("PASS")
@@ -420,13 +528,19 @@ def final(experiment_id: str):
     except Exception as e:
         click.echo(f"FAIL: {e}")
         all_pass = False
-    
+
     # Demo Package
     click.echo("Demo Package ... ", nl=False)
     try:
         demo_dir = Path("final_submission/demo")
         if demo_dir.exists():
-            required = ["README.md", "demo_config.yaml", "demo_commands.sh", "demo_script.md", "expected_output.md"]
+            required = [
+                "README.md",
+                "demo_config.yaml",
+                "demo_commands.sh",
+                "demo_script.md",
+                "expected_output.md",
+            ]
             missing = [f for f in required if not (demo_dir / f).exists()]
             if not missing:
                 click.echo("PASS")
@@ -439,13 +553,19 @@ def final(experiment_id: str):
     except Exception as e:
         click.echo(f"FAIL: {e}")
         all_pass = False
-    
+
     # Defense Package
     click.echo("Defense Package ... ", nl=False)
     try:
         defense_dir = Path("final_submission/defense")
         if defense_dir.exists():
-            required = ["architecture_explanation.md", "algorithm_defense.md", "questions.md", "answer_guide.md", "limitation_defense.md"]
+            required = [
+                "architecture_explanation.md",
+                "algorithm_defense.md",
+                "questions.md",
+                "answer_guide.md",
+                "limitation_defense.md",
+            ]
             missing = [f for f in required if not (defense_dir / f).exists()]
             if not missing:
                 click.echo("PASS")
@@ -458,7 +578,7 @@ def final(experiment_id: str):
     except Exception as e:
         click.echo(f"FAIL: {e}")
         all_pass = False
-    
+
     # Submission Manifest
     click.echo("Submission Manifest ... ", nl=False)
     try:
@@ -477,7 +597,7 @@ def final(experiment_id: str):
     except Exception as e:
         click.echo(f"FAIL: {e}")
         all_pass = False
-    
+
     # Checksums
     click.echo("Checksums ... ", nl=False)
     try:
@@ -490,7 +610,7 @@ def final(experiment_id: str):
     except Exception as e:
         click.echo(f"FAIL: {e}")
         all_pass = False
-    
+
     click.echo("")
     click.echo("=" * 50)
     if all_pass:
@@ -501,5 +621,60 @@ def final(experiment_id: str):
         sys.exit(1)
 
 
+@experiment.command("replay")
+@click.option(
+    "--experiment-id",
+    "-e",
+    required=True,
+    help="Experiment ID or directory to replay (e.g., EXP001 or artifacts/experiments/EXP001)",
+)
+@click.option(
+    "--output-dir",
+    "-o",
+    default=None,
+    help="Destination directory for replayed artifacts (defaults to artifacts/reproducibility/replays/<id>_<timestamp>)",
+)
+@click.option(
+    "--max-runs",
+    type=int,
+    default=None,
+    help="Maximum number of runs to replay (default: all)",
+)
+def replay_cmd(experiment_id: str, output_dir: str | None, max_runs: int | None) -> None:
+    """Replay an experiment run deterministically into an isolated directory."""
+    from agent_eval.reproducibility.experiment_replay import ExperimentReplayer
+
+    exp_path = Path(experiment_id)
+    if not exp_path.exists():
+        candidate = Path("artifacts/experiments") / experiment_id
+        if candidate.exists():
+            exp_path = candidate
+        else:
+            click.echo(f"Error: Experiment path not found: {experiment_id}", err=True)
+            sys.exit(1)
+
+    click.echo(f"Starting deterministic replay for: {exp_path}")
+    replayer = ExperimentReplayer()
+    try:
+        report = replayer.replay(
+            experiment_dir=exp_path,
+            output_dir=output_dir,
+            max_runs_to_replay=max_runs,
+        )
+        click.echo("\n============================================================")
+        click.echo("             EXPERIMENT REPLAY VERIFICATION")
+        click.echo("============================================================")
+        click.echo(f"  Source Experiment:    {report.experiment_id}")
+        click.echo(f"  Replay Directory:     {report.replay_output_dir}")
+        click.echo(f"  Outcome:              {report.outcome.value}")
+        click.echo(f"  Provenance Verified:  {report.provenance_verified}")
+        click.echo(f"  Notes:                {report.summary_notes}")
+        click.echo("============================================================\n")
+    except Exception as e:
+        click.echo(f"Replay failed: {e}", err=True)
+        sys.exit(1)
+
+
 if __name__ == "__main__":
     experiment()
+

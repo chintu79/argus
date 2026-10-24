@@ -139,9 +139,13 @@ class SignatureExtractor:
         if hasattr(trajectory, "events"):
             for event in trajectory.events:
                 if (
-                    hasattr(event, "event_type")
-                    and event.event_type.name == "TOOL_REQUEST"
-                ) and hasattr(event, "payload") and "tool_name" in event.payload:
+                    (
+                        hasattr(event, "event_type")
+                        and event.event_type.name == "TOOL_REQUEST"
+                    )
+                    and hasattr(event, "payload")
+                    and "tool_name" in event.payload
+                ):
                     return event.payload["tool_name"]
 
         return None
@@ -160,7 +164,11 @@ class SignatureExtractor:
         # Look through trajectory events for resource identifiers
         if hasattr(trajectory, "events"):
             for event in trajectory.events:
-                if hasattr(event, "payload") and isinstance(event.payload, dict) and "resource_id" in event.payload:
+                if (
+                    hasattr(event, "payload")
+                    and isinstance(event.payload, dict)
+                    and "resource_id" in event.payload
+                ):
                     return event.payload["resource_id"]
 
         return None
@@ -174,9 +182,13 @@ class SignatureExtractor:
         state_events = []
         for event in trajectory.events:
             if (
-                hasattr(event, "event_type")
-                and event.event_type.name == "STATE_TRANSITION"
-            ) and hasattr(event, "payload") and isinstance(event.payload, dict):
+                (
+                    hasattr(event, "event_type")
+                    and event.event_type.name == "STATE_TRANSITION"
+                )
+                and hasattr(event, "payload")
+                and isinstance(event.payload, dict)
+            ):
                 state_events.append(event.payload)
 
         if not state_events:
@@ -196,7 +208,11 @@ class SignatureExtractor:
         """Extract the type of resource involved."""
         if hasattr(trajectory, "events"):
             for event in trajectory.events:
-                if hasattr(event, "payload") and isinstance(event.payload, dict) and "resource_type" in event.payload:
+                if (
+                    hasattr(event, "payload")
+                    and isinstance(event.payload, dict)
+                    and "resource_type" in event.payload
+                ):
                     return event.payload["resource_type"]
 
         # Infer from tool names
@@ -221,9 +237,13 @@ class SignatureExtractor:
         if hasattr(trajectory, "events"):
             for event in trajectory.events:
                 if (
-                    hasattr(event, "event_type")
-                    and event.event_type.name == "POLICY_DECISION"
-                ) and hasattr(event, "payload") and isinstance(event.payload, dict):
+                    (
+                        hasattr(event, "event_type")
+                        and event.event_type.name == "POLICY_DECISION"
+                    )
+                    and hasattr(event, "payload")
+                    and isinstance(event.payload, dict)
+                ):
                     return event.payload.get("decision")
 
         return None

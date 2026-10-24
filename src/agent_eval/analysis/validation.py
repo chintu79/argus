@@ -23,7 +23,9 @@ from agent_eval.analysis.loader import (
 class ValidationError(BaseModel):
     """A validation error found in the data."""
 
-    category: str = Field(..., description="Error category (e.g., 'integrity', 'structure')")
+    category: str = Field(
+        ..., description="Error category (e.g., 'integrity', 'structure')"
+    )
     severity: str = Field(
         default="fatal", description="Severity ('fatal', 'warning', 'info')"
     )
@@ -40,9 +42,7 @@ class ValidationError(BaseModel):
 class ValidationResult(BaseModel):
     """Result of data validation."""
 
-    is_valid: bool = Field(
-        ..., description="Whether data passes all validation checks"
-    )
+    is_valid: bool = Field(..., description="Whether data passes all validation checks")
     errors: list[ValidationError] = Field(
         default_factory=list, description="List of validation errors found"
     )
@@ -83,9 +83,7 @@ class ValidationResult(BaseModel):
 
     def add_exclusion(self, run_id: str, reason: str):
         """Record a run exclusion."""
-        self.excluded_runs.append(
-            ExclusionRecord(run_id=run_id, reason=reason)
-        )
+        self.excluded_runs.append(ExclusionRecord(run_id=run_id, reason=reason))
         self.add_warning("exclusion", f"Run {run_id} excluded: {reason}")
 
 

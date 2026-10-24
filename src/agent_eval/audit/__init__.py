@@ -17,15 +17,20 @@ This module performs comprehensive verification of:
 - Performance and failure recovery
 - Research claim audit
 - Release gate assessment
-
-Output: release_audit/ directory with comprehensive audit findings.
 """
 
-"""Module documentation completed.
+from __future__ import annotations
 
-This module provides Phase 17 audit and validation functionality for the BCADE-AI research
-prototype, including ground-truth evaluation, budget accounting, state isolation verification,
-selector leakage testing, statistical audit, fairness audit, visual audit, integrity audit,
-reproducibility audit, and claims audit. The module determines what the system can legitimately
-claim based on actual evidence, not by making the research appear successful.
-"""
+from agent_eval.audit.schemas import (
+    ArtifactSchemaType,
+    ExperimentStatus,
+    SchemaDetectionResult,
+    detect_experiment_schema,
+)
+
+__all__ = [
+    "ArtifactSchemaType",
+    "ExperimentStatus",
+    "SchemaDetectionResult",
+    "detect_experiment_schema",
+]

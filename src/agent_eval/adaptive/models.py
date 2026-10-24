@@ -6,7 +6,7 @@ from datetime import UTC, datetime
 from enum import Enum
 from typing import Any
 
-from pydantic import BaseModel, Field, validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 from agent_eval.domain.identifiers import make_id
 
@@ -61,14 +61,13 @@ class TestCandidate(BaseModel):
     priority_score: float = Field(default=0.0, ge=0.0, le=1.0)
     source: CandidateSource = CandidateSource.STATIC
     generation_iteration: int = 0
-    generation_timestamp: datetime = Field(
-        default_factory=lambda: datetime.now(UTC)
-    )
+    generation_timestamp: datetime = Field(default_factory=lambda: datetime.now(UTC))
     metadata: dict[str, Any] = Field(default_factory=dict)
     arguments: dict[str, Any] = Field(default_factory=dict)
 
-    @validator("candidate_id")
-    def candidate_id_not_empty(cls, v):
+    @field_validator("candidate_id")
+    @classmethod
+    def candidate_id_not_empty(cls, v: str) -> str:
         if not v or not v.strip():
             raise ValueError("candidate_id must not be empty")
         return v
@@ -85,7 +84,11 @@ class AdaptiveBudget(BaseModel):
 
     def __init__(self, **data: Any):
         if "total_tokens" in data and "remaining_tokens" not in data:
-            data["remaining_tokens"] = data["total_tokens"] - data.get("consumed_tokens", 0) - data.get("reserved_tokens", 0)
+            data["remaining_tokens"] = (
+                data["total_tokens"]
+                - data.get("consumed_tokens", 0)
+                - data.get("reserved_tokens", 0)
+            )
         super().__init__(**data)
 
     def can_afford(self, cost: int) -> bool:
@@ -98,7 +101,9 @@ class AdaptiveBudget(BaseModel):
             return False
         self.remaining_tokens -= cost
         self.consumed_tokens += cost
-        self.category_breakdown[category] = self.category_breakdown.get(category, 0) + cost
+        self.category_breakdown[category] = (
+            self.category_breakdown.get(category, 0) + cost
+        )
         return True
 
     def reserve(self, cost: int) -> bool:
@@ -114,13 +119,17 @@ class AdaptiveBudget(BaseModel):
         if self.reserved_tokens >= actual_cost:
             self.reserved_tokens -= actual_cost
             self.consumed_tokens += actual_cost
-            self.category_breakdown[category] = self.category_breakdown.get(category, 0) + actual_cost
+            self.category_breakdown[category] = (
+                self.category_breakdown.get(category, 0) + actual_cost
+            )
             return True
         elif self.remaining_tokens >= actual_cost:
             # Unreserved charge fallback to prevent silent cost drops
             self.remaining_tokens -= actual_cost
             self.consumed_tokens += actual_cost
-            self.category_breakdown[category] = self.category_breakdown.get(category, 0) + actual_cost
+            self.category_breakdown[category] = (
+                self.category_breakdown.get(category, 0) + actual_cost
+            )
             return True
         return False
 
@@ -216,40 +225,29 @@ class AdaptiveConfig(BaseModel):
     # Random
     random_seed: int = Field(default=42, ge=0)
 
-    @validator(
-        "priority_novelty",
-        "priority_information_gain",
-        "priority_failure_probability",
-        "priority_coverage",
-        "priority_cost",
-    )
-    def weights_non_negative(cls, v):
-        if v < 0:
-            raise ValueError("Priority weights must be non-negative")
-        return v
-
-    @validator(
-        "priority_novelty",
-        "priority_information_gain",
-        "priority_failure_probability",
-        "priority_coverage",
-        "priority_cost",
-        always=True,
-    )
-    def weights_sum_approx_one(cls, v, values):
-        # Check sum is approximately 1.0
+    @model_validator(mode="after")
+    def validate_weights(self) -> AdaptiveConfig:
+        for name in (
+            "priority_novelty",
+            "priority_information_gain",
+            "priority_failure_probability",
+            "priority_coverage",
+            "priority_cost",
+        ):
+            if getattr(self, name) < 0:
+                raise ValueError("Priority weights must be non-negative")
         total = (
-            values.get("priority_novelty", 0.3)
-            + values.get("priority_information_gain", 0.3)
-            + values.get("priority_failure_probability", 0.2)
-            + values.get("priority_coverage", 0.1)
-            + values.get("priority_cost", 0.1)
+            self.priority_novelty
+            + self.priority_information_gain
+            + self.priority_failure_probability
+            + self.priority_coverage
+            + self.priority_cost
         )
         if abs(total - 1.0) > 0.1:
             raise ValueError(
                 f"Priority weights must sum to approximately 1.0, got {total}"
             )
-        return v
+        return self
 
 
 class SelectionPolicy(str, Enum):

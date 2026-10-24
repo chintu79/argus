@@ -55,11 +55,19 @@ def run_main_experiment() -> dict[str, Any]:
     with open(freeze_path) as f:
         freeze_data = json.load(f)
 
+    import shutil
+
     exp_config = ExperimentConfiguration(**config_data)
     exp_dir = Path("artifacts/experiments") / exp_config.experiment_id
     exp_dir.mkdir(parents=True, exist_ok=True)
     artifacts_dir = exp_dir / "artifacts"
     artifacts_dir.mkdir(parents=True, exist_ok=True)
+
+    # Ensure clean runs directory for fresh execution of frozen experiment
+    runs_dir = exp_dir / "runs"
+    if runs_dir.exists():
+        shutil.rmtree(runs_dir)
+    runs_dir.mkdir(parents=True, exist_ok=True)
 
     # 1. Initialize and execute 20 runs
     start_time = time.time()

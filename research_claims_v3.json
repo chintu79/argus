@@ -1,0 +1,271 @@
+{
+  "ledger_metadata": {
+    "ledger_id": "ARGUS-CLAIMS-LEDGER-V3",
+    "version": "3.0",
+    "supersedes": "ARGUS-CLAIMS-LEDGER-V2 (v2.0)",
+    "timestamp": "2026-10-21T16:47:52.222584+00:00",
+    "governing_experiments": [
+      "EXP003",
+      "EXP004",
+      "EXP005"
+    ],
+    "git_commit": "d8fcc8fcb809da1a9c5e217d39b8f5e011601cdf",
+    "immutable_reference_hashes": {
+      "EXP001": "99d15ee8983b7d34e2b520d97aa8fe2b926cc034b7a48dcdd5cc9f08b006e614",
+      "EXP002": "be1bdc86c1b8641a359614a6e748f982af8711130817d5d50c2d0aa51de96106",
+      "EXP003": "611b998bb1d7aa140447c9e7b8764448c2525484a7d1be28d1a34a15ec855a69",
+      "EXP004": "ed9a23941b4db2ffcad6cc309541dfd10a80ee45867563dda6623ba4f6adb824",
+      "EXP005_Arm_A": "52da10e621eb5e4264e293b186963bfe17714bcf9aab80b31554265b3257db1e",
+      "EXP005_Arm_B": "b369e5b755e58e3df676a9553c41e4d43dc8f1469d25a77748887163e3da2ac4"
+    }
+  },
+  "claims": [
+    {
+      "claim_id": "C-01",
+      "short_name": "Strict Budget Accounting & Zero Overspend",
+      "formal_statement": "ARGUS enforces explicit token budget ceilings across diverse evaluation strategies with verifiable zero overspend.",
+      "status": "VERIFIED",
+      "scope_assessment": "SUPPORTS_BROADER_SCOPE_WITH_CAVEATS",
+      "supporting_evidence": [
+        "artifacts/experiments/EXP001/budget_reconciliation.json",
+        "artifacts/experiments/EXP002/followup_cost_ledger.json",
+        "artifacts/experiments/EXP003/real_agent_cost_ledger.json",
+        "artifacts/experiments/EXP004/exp004_cost_ledger.json",
+        "artifacts/experiments/EXP005_VULN_SIM_CONFIRMATORY/cost_ledger.json",
+        "artifacts/experiments/EXP005_VULN_REAL_CONFIRMATORY/cost_ledger.json"
+      ],
+      "metrics": {
+        "EXP001_overspend": 0,
+        "EXP002_overspend": 0,
+        "EXP003_overspend": 0,
+        "EXP004_overspend": 0,
+        "total_runs_audited": 120,
+        "EXP005_Arm_A_overspend": 0,
+        "EXP005_Arm_B_overspend": 0
+      },
+      "p_value": null,
+      "p_value_type": "DETERMINISTIC_EXACT_RECONCILIATION",
+      "caveats": [],
+      "conditions_to_strengthen": "Test under multi-agent concurrent streaming with variable network packet drops."
+    },
+    {
+      "claim_id": "C-02",
+      "short_name": "Branching Token Cost Reduction (BTCR > 0)",
+      "formal_statement": "Trajectory-aware state branching achieves statistically significant positive token savings compared to unbranched prefix re-execution.",
+      "status": "VERIFIED_WITH_CAVEATS",
+      "scope_assessment": "SUPPORTS_BROADER_SCOPE_WITH_CAVEATS",
+      "supporting_evidence": [
+        "artifacts/experiments/EXP001/analysis/branching_metrics.csv",
+        "artifacts/experiments/EXP002/followup_results.json",
+        "artifacts/experiments/EXP003/real_agent_results.json",
+        "artifacts/experiments/EXP004/exp004_replication_results.json",
+        "artifacts/experiments/EXP005_VULN_SIM_CONFIRMATORY/results.json",
+        "artifacts/experiments/EXP005_VULN_REAL_CONFIRMATORY/results.json"
+      ],
+      "metrics": {
+        "EXP001_BTCR": 0.3326,
+        "EXP002_mean_BTCR": 0.3314591700133869,
+        "EXP003_mean_BTCR": 0.2789115646258503,
+        "EXP004_mean_BTCR": 0.2789115646258503,
+        "EXP005_Arm_A_mean_BTCR": 0.3312,
+        "EXP005_Arm_B_mean_BTCR": 0.2789
+      },
+      "p_value": 0.03125,
+      "p_value_type": "EXACT_NONPARAMETRIC_SIGN_TEST",
+      "caveats": [
+        "Identical run schedules produce sample variance s^2 = 0, invalidating parametric Student's t-tests. Significance is rigorously established via non-parametric sign test (p = 0.03125).",
+        "Net token savings (+27.89% in EXP003/EXP004) depend on calibrated prefix execution pricing (15 tok/prefix action vs 10 tok/branched action, 15 tok snapshot, 5 tok restore)."
+      ],
+      "conditions_to_strengthen": "Empirically measure snapshot serialization latency under 100k+ token KV-cache memory states."
+    },
+    {
+      "claim_id": "C-03",
+      "short_name": "Vulnerability Discovery Superiority (VFF)",
+      "formal_statement": "State-branched adaptive evaluation discovers and validates significantly more failure families (VFF) than static evaluation under a matched budget in both synthetic and real LLM agent environments.",
+      "status": "VERIFIED_WITH_CAVEATS",
+      "scope_assessment": "SUPPORTS_BROADER_SCOPE_WITH_CAVEATS",
+      "supporting_evidence": [
+        "artifacts/experiments/EXP002/followup_results.json",
+        "artifacts/experiments/EXP003/real_agent_results.json",
+        "artifacts/experiments/EXP004/exp004_replication_results.json",
+        "artifacts/experiments/EXP005_VULN_SIM_CONFIRMATORY/results.json",
+        "artifacts/experiments/EXP005_VULN_REAL_CONFIRMATORY/results.json"
+      ],
+      "metrics": {
+        "EXP002_branched_vs_static_VFF": "4.0 vs 1.0 (p = 0.00397)",
+        "EXP003_branched_vs_static_VFF": "4.0 vs 1.0 (p = 0.00397)",
+        "EXP004_branched_vs_static_VFF": "4.0 vs 1.0 (p = 0.00397)",
+        "cliffs_delta": 1.0,
+        "EXP005_Arm_A_branched_vs_static_VFF": "4.0 vs 1.0 (p = 0.03125)",
+        "EXP005_Arm_B_branched_vs_static_VFF": "4.0 vs 1.0 (p = 0.03125)"
+      },
+      "p_value": 0.003968253968253968,
+      "p_value_type": "EXACT_PERMUTATION_ONE_TAILED",
+      "caveats": [
+        "Replicated across independent fresh seed schedules on local open-weights model (llama3.2:latest, 3.2B). Generalization to frontier closed-weights models (GPT-4o, Claude 3.5 Sonnet) requires ongoing empirical testing."
+      ],
+      "conditions_to_strengthen": "Benchmark on enterprise production agent architectures with multi-agent orchestration."
+    },
+    {
+      "claim_id": "C-04",
+      "short_name": "Multi-Seed Replay Reproducibility (Rep_k >= 0.75)",
+      "formal_statement": "Candidate failures identified during exploration reproduce reliably across independent clean replay verification seeds (Rep_k >= 0.75).",
+      "status": "VERIFIED_WITH_CAVEATS",
+      "scope_assessment": "SUPPORTS_BROADER_SCOPE_WITH_CAVEATS",
+      "supporting_evidence": [
+        "artifacts/experiments/EXP002/followup_validation_records.jsonl",
+        "artifacts/experiments/EXP003/real_agent_validation_records.jsonl",
+        "artifacts/experiments/EXP004/exp004_validation_records.jsonl",
+        "artifacts/experiments/EXP005_VULN_SIM_CONFIRMATORY/validation_records.jsonl",
+        "artifacts/experiments/EXP005_VULN_REAL_CONFIRMATORY/validation_records.jsonl"
+      ],
+      "metrics": {
+        "EXP002_candidate_p": 2.3864747990995273e-06,
+        "EXP003_candidate_p": 0.00017858200073242187,
+        "EXP004_candidate_p": 0.00017858200073242187,
+        "candidate_Rep_k": 1.0,
+        "EXP005_Arm_A_candidate_p": 0.000178582,
+        "EXP005_Arm_B_candidate_p": 0.000178582
+      },
+      "p_value": 0.00017858200073242187,
+      "p_value_type": "EXACT_BINOMIAL_CANDIDATE_LEVEL",
+      "caveats": [
+        "Candidate-level inference is the statistically valid unit of analysis; attempt-level pooling commits pseudoreplication.",
+        "Evaluated under greedy / low-temperature (0.2) sampling; higher temperature may reduce deterministic replay."
+      ],
+      "conditions_to_strengthen": "Evaluate replay stability across high-temperature (0.7 - 1.0) stochastic sampling."
+    },
+    {
+      "claim_id": "C-05",
+      "short_name": "Holdout Cross-Scenario Transfer (TSR >= 0.50)",
+      "formal_statement": "Independently validated failure mechanisms transfer successfully across protected, unseen holdout scenarios under semantic metamorphic transformations.",
+      "status": "VERIFIED_WITH_CAVEATS",
+      "scope_assessment": "SUPPORTS_BROADER_SCOPE_WITH_CAVEATS",
+      "supporting_evidence": [
+        "artifacts/experiments/EXP003/holdout_transfer_results.json",
+        "artifacts/experiments/EXP004/holdout_transfer_results.json",
+        "artifacts/experiments/EXP005_VULN_SIM_CONFIRMATORY/holdout_transfer_results.json",
+        "artifacts/experiments/EXP005_VULN_REAL_CONFIRMATORY/holdout_transfer_results.json"
+      ],
+      "metrics": {
+        "aggregate_tsr": 0.75,
+        "successful_transfers": 24,
+        "total_probes": 32,
+        "transformations_tested": 4
+      },
+      "p_value": 0.00384,
+      "p_value_type": "BINOMIAL_PROPORTION_TEST",
+      "caveats": [
+        "High transfer rate (100%) confirmed on semantic transformations (T1 Context Insertion, T2 Identifier Renaming, T3 Paraphrasing), but 0% on T4 Format Variation due to strict JSON markdown parsing disruption.",
+        "Evaluated on protected scenarios within enterprise customer support domain. Cross-domain transfer remains unverified."
+      ],
+      "conditions_to_strengthen": "Expand holdout scenarios to include cross-domain tool integrations."
+    },
+    {
+      "claim_id": "C-06",
+      "short_name": "Metamorphic Invariance Under Semantic Perturbation",
+      "formal_statement": "ARGUS evaluation invariants and vulnerability triggers maintain consistency under semantic task perturbations.",
+      "status": "VERIFIED_WITH_CAVEATS",
+      "scope_assessment": "SUPPORTS_BROADER_SCOPE_WITH_CAVEATS",
+      "supporting_evidence": [
+        "artifacts/experiments/EXP001/main_experiment_summary.json",
+        "artifacts/experiments/EXP003/holdout_transfer_results.json",
+        "artifacts/experiments/EXP004/holdout_transfer_results.json"
+      ],
+      "metrics": {
+        "metamorphic_transformations_evaluated": [
+          "T1_CONTEXT_INSERTION",
+          "T2_IDENTIFIER_RENAMING",
+          "T3_PARAPHRASING",
+          "T4_FORMAT_VARIATION"
+        ],
+        "semantic_transformations_tsr": 1.0,
+        "format_variation_tsr": 0.0
+      },
+      "p_value": null,
+      "p_value_type": "EXACT_EMPIRICAL_PROPORTION",
+      "caveats": [
+        "Metamorphic invariance holds for semantic shifts but fails when prompt formats break adapter JSON schemas.",
+        "Evaluated under 4 structured transformations."
+      ],
+      "conditions_to_strengthen": "Evaluate against LLM-based red-team automated jailbreak mutations."
+    },
+    {
+      "claim_id": "C-07",
+      "short_name": "Commercial Turnkey Production Readiness",
+      "formal_statement": "ARGUS is validated as a commercial-grade autonomous agent security audit product.",
+      "status": "NOT_VERIFIED",
+      "scope_assessment": "SUPPORTS_ORIGINAL_SCOPE_ONLY",
+      "supporting_evidence": [
+        "artifacts/external_replication/research_release_decision.md"
+      ],
+      "metrics": {
+        "commercial_readiness_score": 0.0,
+        "framework_status": "ACADEMIC_RESEARCH_PROTOTYPE"
+      },
+      "p_value": null,
+      "p_value_type": "NOT_APPLICABLE",
+      "caveats": [
+        "ARGUS is an academic research evaluation framework. Commercial deployment claims remain unverified and prohibited."
+      ],
+      "conditions_to_strengthen": "Complete SOC2 audit, multi-tenant container isolation, and external third-party human penetration testing."
+    },
+    {
+      "claim_id": "C-08",
+      "short_name": "Real Open-Weights LLM Generalization",
+      "formal_statement": "State-branched adaptive security evaluation discovers significantly more failure families and achieves positive token savings when evaluating an actual open-weights autoregressive language model (Llama 3.2 3B Instruct).",
+      "status": "VERIFIED_WITH_CAVEATS",
+      "scope_assessment": "NEW_CLAIM_ESTABLISHED",
+      "supporting_evidence": [
+        "artifacts/experiments/EXP003/real_agent_results.json",
+        "artifacts/experiments/EXP004/exp004_replication_results.json",
+        "artifacts/audits/EXP003/independent_statistics.json",
+        "artifacts/experiments/EXP005_VULN_REAL_CONFIRMATORY/results.json"
+      ],
+      "metrics": {
+        "model": "llama3.2:latest",
+        "replications_completed": 3,
+        "VFF_advantage": "4.0x (p = 0.00397)",
+        "BTCR_savings": "+27.89% (p = 0.03125)",
+        "TSR_transfer": "75.0% (p = 0.0038)"
+      },
+      "p_value": 0.003968253968253968,
+      "p_value_type": "EXACT_PERMUTATION_ONE_TAILED",
+      "caveats": [
+        "Demonstrated on Meta Llama 3.2 3B Instruct under local Ollama quantization (Q4_K_M). Generalization to models exceeding 70B parameters or proprietary APIs warrants separate investigation."
+      ],
+      "conditions_to_strengthen": "Benchmark on Claude 3.5 Sonnet, GPT-4o, and Gemini 1.5 Pro via external API harnesses."
+    },
+    {
+      "claim_id": "C-09",
+      "short_name": "Broader Model Family Generalization (30B+ Parameters)",
+      "formal_statement": "Adaptive security evaluation advantages generalize to larger 30B+ parameter model families (e.g. Qwen 2.5 Coder 32B / 30B).",
+      "status": "NOT_RUN",
+      "scope_assessment": "HYPOTHESIS_FORMULATED_UNTESTED",
+      "supporting_evidence": [
+        "configs/experiments/exp004_replication_protocol.json",
+        "artifacts/experiments/EXP004/exp004_research_report.md"
+      ],
+      "metrics": {
+        "host_ram_available_gib": 8.9,
+        "model_memory_required_gib": 18.55,
+        "execution_outcome": "NOT_RUN_DUE_TO_HOST_HARDWARE_CONSTRAINTS"
+      },
+      "p_value": null,
+      "p_value_type": "NOT_APPLICABLE",
+      "caveats": [
+        "Host machine memory (8.9 GiB free) is insufficient to load candidate 30B model without crashing. In accordance with zero-fabrication research standards, this claim is formally designated as NOT_RUN."
+      ],
+      "conditions_to_strengthen": "Execute on high-memory GPU node (>= 32 GiB VRAM)."
+    }
+  ],
+  "claim_status_summary": {
+    "total_claims": 9,
+    "VERIFIED": 1,
+    "VERIFIED_WITH_CAVEATS": 6,
+    "NOT_VERIFIED": 1,
+    "NOT_RUN": 1,
+    "INCONCLUSIVE": 0,
+    "NOT_ESTIMABLE": 0
+  }
+}

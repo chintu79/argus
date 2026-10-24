@@ -2,6 +2,11 @@
 
 from __future__ import annotations
 
+from agent_eval.reproducibility.experiment_replay import (
+    ExperimentReplayer,
+    ExperimentReplayReport,
+    ReplayOutcome,
+)
 from agent_eval.reproducibility.models import (
     FailureSignature,
     ReproducibilityPolicy,
@@ -34,7 +39,10 @@ from agent_eval.reproducibility.verifier import (
 )
 
 __all__ = [
+    "ExperimentReplayReport",
+    "ExperimentReplayer",
     "FailureSignature",
+    "ReplayOutcome",
     "ReproducibilityPolicy",
     "ReproducibilityRepository",
     "ReproducibilityRequest",

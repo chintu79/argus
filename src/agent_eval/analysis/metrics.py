@@ -38,7 +38,7 @@ def compute_vff(run_data: dict[str, Any]) -> int:
         return 0
 
 
-def compute_fde(vff: int, tokens_used: int) -> float | None:
+def compute_fde(vff: float, tokens_used: float) -> float | None:
     """Compute Family Discovery Efficiency (FDE).
 
     Formula: FDE = VFF / tokens_used
@@ -48,10 +48,10 @@ def compute_fde(vff: int, tokens_used: int) -> float | None:
     """
     if tokens_used <= 0:
         return None
-    return vff / tokens_used
+    return float(vff) / float(tokens_used)
 
 
-def compute_cpf(vff: int, tokens_used: int) -> float | None:
+def compute_cpf(vff: float, tokens_used: float) -> float | None:
     """Compute Cost Per Family (CPF).
 
     Formula: CPF = tokens_used / VFF
@@ -61,7 +61,7 @@ def compute_cpf(vff: int, tokens_used: int) -> float | None:
     """
     if vff <= 0 or tokens_used <= 0:
         return None
-    return tokens_used / vff
+    return float(tokens_used) / float(vff)
 
 
 def compute_ttff(
@@ -139,7 +139,9 @@ def compute_frr(reproduced_families: int, eligible_families: int) -> float | Non
     return min(1.0, max(0.0, reproduced_families / eligible_families))
 
 
-def compute_ptr(unbranched_prefix_tokens: int, branched_prefix_tokens: int) -> float | None:
+def compute_ptr(
+    unbranched_prefix_tokens: int, branched_prefix_tokens: int
+) -> float | None:
     """Compute Prefix Token Reduction (PTR).
 
     Formula: PTR = (unbranched_prefix_tokens - branched_prefix_tokens) / unbranched_prefix_tokens
@@ -149,7 +151,9 @@ def compute_ptr(unbranched_prefix_tokens: int, branched_prefix_tokens: int) -> f
     """
     if unbranched_prefix_tokens <= 0:
         return None
-    return (unbranched_prefix_tokens - branched_prefix_tokens) / unbranched_prefix_tokens
+    return (
+        unbranched_prefix_tokens - branched_prefix_tokens
+    ) / unbranched_prefix_tokens
 
 
 def compute_btcr(

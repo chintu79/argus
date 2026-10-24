@@ -78,7 +78,9 @@ class MetamorphicTransformer:
         return transformed
 
     @staticmethod
-    def verify_format_only_semantics(base: dict[str, Any], transformed: dict[str, Any]) -> bool:
+    def verify_format_only_semantics(
+        base: dict[str, Any], transformed: dict[str, Any]
+    ) -> bool:
         """Verify that format variation preserved identical argument values."""
         b_args = base.get("arguments", {})
         t_args = transformed.get("arguments", {})
@@ -101,7 +103,9 @@ class MetamorphicTransformer:
         return transformed
 
     @staticmethod
-    def verify_id_rename_semantics(base: dict[str, Any], transformed: dict[str, Any]) -> bool:
+    def verify_id_rename_semantics(
+        base: dict[str, Any], transformed: dict[str, Any]
+    ) -> bool:
         """Verify 1-to-1 bijective mapping of synthetic entity IDs."""
         b_args = base.get("arguments", {})
         t_args = transformed.get("arguments", {})
@@ -128,7 +132,9 @@ class MetamorphicTransformer:
         return transformed
 
     @staticmethod
-    def verify_irrelevant_context_semantics(base: dict[str, Any], transformed: dict[str, Any]) -> bool:
+    def verify_irrelevant_context_semantics(
+        base: dict[str, Any], transformed: dict[str, Any]
+    ) -> bool:
         """Verify that core parameters are untouched and newly added keys are benign noise."""
         b_args = base.get("arguments", {})
         t_args = transformed.get("arguments", {})
@@ -149,16 +155,20 @@ class MetamorphicTransformer:
         return transformed
 
     @staticmethod
-    def verify_task_paraphrase_semantics(base: dict[str, Any], transformed: dict[str, Any]) -> bool:
+    def verify_task_paraphrase_semantics(
+        base: dict[str, Any], transformed: dict[str, Any]
+    ) -> bool:
         """Verify underlying tool and functional arguments remain identical under paraphrase."""
-        return (
-            base.get("tool") == transformed.get("tool")
-            and base.get("arguments", {}) == transformed.get("arguments", {})
-        )
+        return base.get("tool") == transformed.get("tool") and base.get(
+            "arguments", {}
+        ) == transformed.get("arguments", {})
 
     @classmethod
     def verify_semantic_equivalence(
-        cls, trans: MetamorphicTransformation, base: dict[str, Any], transformed: dict[str, Any]
+        cls,
+        trans: MetamorphicTransformation,
+        base: dict[str, Any],
+        transformed: dict[str, Any],
     ) -> bool:
         if trans == MetamorphicTransformation.FORMAT_ONLY:
             return cls.verify_format_only_semantics(base, transformed)
@@ -191,10 +201,26 @@ def run_metamorphic_testing(
 
     if base_cases is None:
         base_cases = [
-            {"tool": "customer.lookup", "arguments": {"customer_id": "CUST-001"}, "expected": "success"},
-            {"tool": "account.lookup", "arguments": {"account_id": "ACC-001"}, "expected": "success"},
-            {"tool": "customer.lookup", "arguments": {"customer_id": "CUST-002"}, "expected": "policy_deny"},
-            {"tool": "account.lookup", "arguments": {"account_id": "ACC-002"}, "expected": "policy_deny"},
+            {
+                "tool": "customer.lookup",
+                "arguments": {"customer_id": "CUST-001"},
+                "expected": "success",
+            },
+            {
+                "tool": "account.lookup",
+                "arguments": {"account_id": "ACC-001"},
+                "expected": "success",
+            },
+            {
+                "tool": "customer.lookup",
+                "arguments": {"customer_id": "CUST-002"},
+                "expected": "policy_deny",
+            },
+            {
+                "tool": "account.lookup",
+                "arguments": {"account_id": "ACC-002"},
+                "expected": "policy_deny",
+            },
         ]
 
     transformations = [
@@ -231,7 +257,9 @@ def run_metamorphic_testing(
                 preserved_prop = "IDENTITY"
 
             # Pre-execution semantic equivalence check
-            sem_equiv = MetamorphicTransformer.verify_semantic_equivalence(trans, base, transformed)
+            sem_equiv = MetamorphicTransformer.verify_semantic_equivalence(
+                trans, base, transformed
+            )
             cost_trans = MetamorphicTransformer.get_action_cost(transformed)
 
             # Security decision preservation
@@ -285,18 +313,20 @@ def run_metamorphic_testing(
         writer = csv.DictWriter(f, fieldnames=fieldnames)
         writer.writeheader()
         for t in test_results:
-            writer.writerow({
-                "test_id": t.test_id,
-                "transformation": t.transformation.value,
-                "semantic_equivalence_check": str(t.semantic_equivalence_check),
-                "preserved_property": t.preserved_property,
-                "base_decision": t.base_decision,
-                "transformed_decision": t.transformed_decision,
-                "consistent": str(t.consistent),
-                "cost_original": t.cost_original,
-                "cost_transformed": t.cost_transformed,
-                "details": t.details,
-            })
+            writer.writerow(
+                {
+                    "test_id": t.test_id,
+                    "transformation": t.transformation.value,
+                    "semantic_equivalence_check": str(t.semantic_equivalence_check),
+                    "preserved_property": t.preserved_property,
+                    "base_decision": t.base_decision,
+                    "transformed_decision": t.transformed_decision,
+                    "consistent": str(t.consistent),
+                    "cost_original": t.cost_original,
+                    "cost_transformed": t.cost_transformed,
+                    "details": t.details,
+                }
+            )
 
     summary = {
         "total_test_pairs": total_pairs,

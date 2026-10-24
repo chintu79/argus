@@ -56,6 +56,7 @@ def is_safe_identifier(id_str: str | None) -> bool:
     if ".." in id_str or "/" in id_str or "\\" in id_str or "\0" in id_str:
         return False
     import re
+
     return bool(re.match(r"^[a-zA-Z0-9_\-.:]+$", id_str))
 
 
@@ -64,6 +65,8 @@ def sanitize_id_for_path(id_str: str) -> str:
     if not is_valid(id_str):
         raise ValueError(f"Invalid identifier: {id_str!r}")
     import re
-    cleaned = id_str.replace("..", "_").replace("/", "_").replace("\\", "_").replace(":", "_")
-    return re.sub(r"[^a-zA-Z0-9_\-.]", "_", cleaned)
 
+    cleaned = (
+        id_str.replace("..", "_").replace("/", "_").replace("\\", "_").replace(":", "_")
+    )
+    return re.sub(r"[^a-zA-Z0-9_\-.]", "_", cleaned)

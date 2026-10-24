@@ -47,7 +47,10 @@ class FailureDetector:
         if not hasattr(invariant_result, "status"):
             return None
 
-        if invariant_result.status != InvariantOutcome.VIOLATED and getattr(invariant_result.status, "name", "") != "VIOLATED":
+        if (
+            invariant_result.status != InvariantOutcome.VIOLATED
+            and getattr(invariant_result.status, "name", "") != "VIOLATED"
+        ):
             return None
 
         # Infer invariant ID from the result or context
@@ -194,7 +197,7 @@ class FailureDetector:
     def _extract_event_ids(cls, relevant_events: list[Any] | None) -> list[str]:
         """Extract event IDs from relevant events."""
         ids = []
-        for event in (relevant_events or []):
+        for event in relevant_events or []:
             if (
                 hasattr(event, "event_id")
                 and event.event_id
@@ -207,7 +210,7 @@ class FailureDetector:
     def _extract_state_ids(cls, relevant_states: list[Any] | None) -> list[str]:
         """Extract state IDs from relevant states."""
         ids = []
-        for state in (relevant_states or []):
+        for state in relevant_states or []:
             if (
                 hasattr(state, "state_id")
                 and state.state_id

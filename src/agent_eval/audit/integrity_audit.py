@@ -75,7 +75,9 @@ def run_integrity_audit(
     else:
         checks["runs_dir"] = {"pass": True}
         # Check integrity of run records
-        run_dirs = [d for d in os.listdir(runs_dir) if os.path.isdir(os.path.join(runs_dir, d))]
+        run_dirs = [
+            d for d in os.listdir(runs_dir) if os.path.isdir(os.path.join(runs_dir, d))
+        ]
         corrupted_runs = 0
         for run_name in run_dirs:
             run_path = os.path.join(runs_dir, run_name)
@@ -101,7 +103,9 @@ def run_integrity_audit(
         }
 
     # Check 3: Analysis artifacts integrity
-    target_analysis = analysis_dir or os.path.join(experiment_dir, "artifacts", "analysis")
+    target_analysis = analysis_dir or os.path.join(
+        experiment_dir, "artifacts", "analysis"
+    )
     if not os.path.isdir(target_analysis):
         target_analysis = os.path.join(experiment_dir, "analysis")
 
@@ -139,11 +143,45 @@ def run_integrity_audit(
             "pass": corrupted_artifacts == 0,
             "corrupted_count": corrupted_artifacts,
         }
-    else:
-        checks["analysis_artifacts"] = {
-            "pass": True,
-            "details": "No analysis directory provided or found",
-        }
+    # Check 4: Provenance artifacts and SHA-256 checksum verification
+    provenance_path = os.path.join(experiment_dir, "provenance.json")
+    if os.path.exists(provenance_path):
+        import hashlib
+        try:
+            with open(provenance_path, encoding="utf-8") as f:
+                pdata = json.load(f)
+            checks["provenance_schema"] = {"pass": True}
+
+            # Verify listed artifacts checksums
+            mismatches: list[str] = []
+            for art in pdata.get("artifacts", []):
+                rel_path = art.get("relative_path") or art.get("path")
+                expected_sha = art.get("sha256_hash") or art.get("sha256")
+                if rel_path and expected_sha:
+                    target_file = os.path.join(experiment_dir, rel_path)
+                    if not os.path.exists(target_file):
+                        mismatches.append(f"Missing referenced artifact: {rel_path}")
+                    else:
+                        hasher = hashlib.sha256()
+                        with open(target_file, "rb") as af:
+                            for chunk in iter(lambda: af.read(65536), b""):
+                                hasher.update(chunk)
+                        actual_sha = hasher.hexdigest()
+                        if actual_sha != expected_sha:
+                            mismatches.append(
+                                f"SHA-256 mismatch for {rel_path}: expected {expected_sha}, got {actual_sha}"
+                            )
+            if mismatches:
+                for m in mismatches:
+                    violations.append(IntegrityViolation(m, "artifact_checksum"))
+                checks["artifact_checksums"] = {"pass": False, "mismatches": mismatches}
+            else:
+                checks["artifact_checksums"] = {"pass": True, "verified_count": len(pdata.get("artifacts", []))}
+        except Exception as e:
+            violations.append(
+                IntegrityViolation(f"Provenance verification failed: {e}", "provenance_schema")
+            )
+            checks["provenance_schema"] = {"pass": False, "error": str(e)}
 
     is_valid = len(violations) == 0
     return {

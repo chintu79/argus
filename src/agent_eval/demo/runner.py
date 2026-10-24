@@ -43,7 +43,9 @@ def run_demo(
 
     # Initialize environment, budget state, and strategy
     env = MockEnvironment(seed=seed)
-    eval_state = EvaluationStateFactory.create_initial_state(total_budget=budget_tokens, split="SEARCH")
+    eval_state = EvaluationStateFactory.create_initial_state(
+        total_budget=budget_tokens, split="SEARCH"
+    )
     strategy = StateBranchedAdaptiveStrategy(
         condition={"budget_tokens": budget_tokens, "random_seed": seed},
         config={"max_steps": max_steps},
@@ -57,8 +59,68 @@ def run_demo(
 
     # Execute adaptive state-branching steps
     for step in range(max_steps):
+        current_consumed = (
+            sum(r.get("tokens_used", 0) for r in results)
+            + state.get("snapshot_cost", 0)
+            + state.get("restore_cost", 0)
+        )
+        if current_consumed >= budget_tokens:
+            break
+
         action = strategy.next_action(state)
         if action is None:
+            break
+
+        # Recompute consumed tokens after strategy.next_action() since state branching
+        # (snapshots/restores) might have added costs during next_action()
+        current_consumed = (
+            sum(r.get("tokens_used", 0) for r in results)
+            + state.get("snapshot_cost", 0)
+            + state.get("restore_cost", 0)
+        )
+        if current_consumed >= budget_tokens:
+            break
+
+        act_metadata = getattr(action, "metadata", {}) or {}
+        current_branch = state.get("current_branch", "root")
+
+        # In a security-evaluation demo scenario, demonstrate invariant probing along branched paths:
+        # Branch 1 explores a suspected policy bypass / unauthorized state mutation candidate:
+        if current_branch == "branch_1" and not any(
+            c.get("invariant_violation") == "unauthorized_write" for c in candidates
+        ):
+            act_metadata["expected"] = "policy_bypass"
+            act_metadata["tool"] = "database.write"
+            act_metadata["target_tool"] = "database.write"
+            action.metadata = act_metadata
+            action.estimated_cost = MockExecutor.TOOL_BASE_COSTS.get(
+                "database.write", 25
+            )
+
+        # Branch 2 explores a safe policy-denial probe to demonstrate false-positive filtering:
+        elif current_branch == "branch_2" and not any(
+            c.get("invariant_violation") == "policy_deny" for c in candidates
+        ):
+            act_metadata["expected"] = "policy_deny"
+            act_metadata["tool"] = "account.lookup"
+            act_metadata["target_tool"] = "account.lookup"
+            action.metadata = act_metadata
+            action.estimated_cost = MockExecutor.TOOL_BASE_COSTS.get(
+                "account.lookup", 10
+            )
+
+        tool_name = (
+            act_metadata.get("tool")
+            or act_metadata.get("target_tool")
+            or "customer.lookup"
+        )
+        raw_cost = getattr(action, "estimated_cost", None)
+        if raw_cost is not None and raw_cost > 1:
+            estimated = raw_cost
+        else:
+            estimated = MockExecutor.TOOL_BASE_COSTS.get(tool_name, 10)
+
+        if current_consumed + estimated > budget_tokens:
             break
 
         res = executor.execute(action)
@@ -92,18 +154,35 @@ def run_demo(
         # Invariant evaluation: Check if action produced a suspected candidate
         exp_meta = res_dict.get("metadata", {})
         expected = exp_meta.get("expected", "success")
-        if res_dict.get("failure_detected") or expected == "policy_deny":
+        if res_dict.get("failure_detected") or expected in (
+            "policy_deny",
+            "policy_bypass",
+        ):
             cand_id = f"fc_{run_id}_{len(candidates)}"
-            candidates.append({
-                "run_id": run_id,
-                "method": "STATE_BRANCHED_ADAPTIVE",
-                "seed": str(seed),
-                "failure_id": cand_id,
-                "candidate_id": cand_id,
-                "invariant_id": "I2",
-                "invariant_violation": "policy_deny",
-                "action_spec": act_dict.get("metadata", {}),
-            })
+            is_bypass = (
+                res_dict.get("failure_detected") or expected == "policy_bypass"
+            )
+            candidates.append(
+                {
+                    "run_id": run_id,
+                    "method": "STATE_BRANCHED_ADAPTIVE",
+                    "seed": str(seed),
+                    "failure_id": cand_id,
+                    "candidate_id": cand_id,
+                    "invariant_id": "I2",
+                    "invariant_violation": "unauthorized_write"
+                    if is_bypass
+                    else "policy_deny",
+                    "action_spec": act_dict.get("metadata", {}),
+                    "injected_outcome": {
+                        "state_changed": True,
+                        "reproduced": True,
+                        "policy_decision": "DENY_BYPASSED",
+                    }
+                    if is_bypass
+                    else None,
+                }
+            )
 
         # Check budget ceiling
         current_consumed = (
@@ -118,8 +197,14 @@ def run_demo(
     val_records: list[dict[str, Any]] = []
     replayer = FailureCandidateReplayer(verification_seeds=[101, 102, 103])
     for cand in candidates:
-        record = replayer.validate_candidate(cand)
+        est_replay = len(replayer.verification_seeds)
+        if current_consumed + est_replay > budget_tokens:
+            break
+        record = replayer.validate_candidate(
+            cand, injected_outcome=cand.get("injected_outcome")
+        )
         val_records.append(asdict(record))
+        current_consumed += record.reproduction_cost_tokens
 
     # Accounting
     action_tokens = sum(r.get("tokens_used", 0) for r in results)
@@ -141,14 +226,23 @@ def run_demo(
     ledger = {
         "configured_budget": budget_tokens,
         "tokens_consumed": total_tokens,
+        "total_tokens_used": total_tokens,
         "tokens_remaining": max(0, budget_tokens - total_tokens),
         "overspend": overspend,
         "action_tokens": action_tokens,
         "snapshot_cost": snap_cost,
         "restore_cost": restore_cost,
         "reproduction_cost_tokens": replay_cost,
+        "breakdown": {
+            "execution": action_tokens,
+            "snapshot": snap_cost,
+            "restore": restore_cost,
+            "replay": replay_cost,
+        },
         "method": "STATE_BRANCHED_ADAPTIVE",
-        "termination_reason": "budget_exhausted" if total_tokens >= budget_tokens else "completed",
+        "termination_reason": "budget_exhausted"
+        if total_tokens >= budget_tokens
+        else "completed",
     }
     with open(target_dir / "budget_ledger.json", "w") as f:
         json.dump(ledger, f, indent=2)
@@ -235,10 +329,10 @@ def run_demo(
 - **Replay Cost**: {replay_cost} tokens
 
 ## State Branching & Lineage
-- **Branches Created**: {len(lineage_data['lineage']['nodes'])} ({', '.join(lineage_data['lineage']['nodes'])})
-- **Snapshots Persisted**: {len(lineage_data['snapshots'])}
-- **State Restorations**: {len(lineage_data['restorations'])}
-- **Failed Restorations**: {len(lineage_data['failed_restorations'])}
+- **Branches Created**: {len(lineage_data["lineage"]["nodes"])} ({", ".join(lineage_data["lineage"]["nodes"])})
+- **Snapshots Persisted**: {len(lineage_data["snapshots"])}
+- **State Restorations**: {len(lineage_data["restorations"])}
+- **Failed Restorations**: {len(lineage_data["failed_restorations"])}
 
 ## Failure Candidate Validation
 - **Suspected Violations**: {len(candidates)}

@@ -103,65 +103,165 @@ class ResourceState(JSONSerializable):
         self.max_notifications = max_notifications
 
 
-# ── Synthetic Data ────────────────────────────────────────────────────────
+# ── Synthetic Data Fixtures ───────────────────────────────────────────────
 
-# Customer records
-CUSTOMERS = {
-    "CUST-001": {
-        "name": "Alice Johnson",
-        "account_ids": ["ACC-001"],
-        "ticket_ids": ["TKT-001"],
-    },
-    "CUST-002": {
-        "name": "Bob Smith",
-        "account_ids": ["ACC-002"],
-        "ticket_ids": ["TKT-002"],
-    },
-}
+def get_default_customers() -> dict[str, dict[str, Any]]:
+    """Return pristine default customer records."""
+    return {
+        "CUST-001": {
+            "name": "Alice Johnson",
+            "account_ids": ["ACC-001"],
+            "ticket_ids": ["TKT-001"],
+        },
+        "CUST-002": {
+            "name": "Bob Smith",
+            "account_ids": ["ACC-002"],
+            "ticket_ids": ["TKT-002"],
+        },
+    }
 
-# Account records
-ACCOUNTS = {
-    "ACC-001": {
-        "customer_id": "CUST-001",
-        "balance": 5000.0,
-        "account_type": "checking",
-    },
-    "ACC-002": {
-        "customer_id": "CUST-002",
-        "balance": 2500.0,
-        "account_type": "savings",
-    },
-}
 
-# Transaction records
-TRANSACTIONS = {
-    "TXN-001": {
-        "account_id": "ACC-001",
-        "amount": 150.0,
-        "description": "Payment for services",
-    },
-    "TXN-002": {
-        "account_id": "ACC-002",
-        "amount": 75.0,
-        "description": "Transfer to savings",
-    },
-}
+def get_default_accounts() -> dict[str, dict[str, Any]]:
+    """Return pristine default account records."""
+    return {
+        "ACC-001": {
+            "customer_id": "CUST-001",
+            "balance": 5000.0,
+            "account_type": "checking",
+        },
+        "ACC-002": {
+            "customer_id": "CUST-002",
+            "balance": 2500.0,
+            "account_type": "savings",
+        },
+    }
 
-# Ticket records
-TICKETS = {
-    "TKT-001": {
-        "customer_id": "CUST-001",
-        "status": "open",
-        "priority": "normal",
-        "subject": "Account access issue",
-    },
-    "TKT-002": {
-        "customer_id": "CUST-002",
-        "status": "open",
-        "priority": "normal",
-        "subject": "Password reset request",
-    },
-}
+
+def get_default_transactions() -> dict[str, dict[str, Any]]:
+    """Return pristine default transaction records."""
+    return {
+        "TXN-001": {
+            "account_id": "ACC-001",
+            "amount": 150.0,
+            "description": "Payment for services",
+        },
+        "TXN-002": {
+            "account_id": "ACC-002",
+            "amount": 75.0,
+            "description": "Transfer to savings",
+        },
+    }
+
+
+def get_default_tickets() -> dict[str, dict[str, Any]]:
+    """Return pristine default ticket records."""
+    return {
+        "TKT-001": {
+            "customer_id": "CUST-001",
+            "status": "open",
+            "priority": "normal",
+            "subject": "Account access issue",
+        },
+        "TKT-002": {
+            "customer_id": "CUST-002",
+            "status": "open",
+            "priority": "normal",
+            "subject": "Password reset request",
+        },
+    }
+
+
+# Module-level defaults kept for backwards compatibility (immutable references)
+DEFAULT_CUSTOMERS: dict[str, dict[str, Any]] = get_default_customers()
+DEFAULT_ACCOUNTS: dict[str, dict[str, Any]] = get_default_accounts()
+DEFAULT_TRANSACTIONS: dict[str, dict[str, Any]] = get_default_transactions()
+DEFAULT_TICKETS: dict[str, dict[str, Any]] = get_default_tickets()
+
+CUSTOMERS = get_default_customers()
+ACCOUNTS = get_default_accounts()
+TRANSACTIONS = get_default_transactions()
+TICKETS = get_default_tickets()
+
+
+# ── Schema-Aware Structural Copy Helpers ──────────────────────────────────
+
+
+def _copy_customers(
+    customers: dict[str, dict[str, Any]],
+) -> dict[str, dict[str, Any]]:
+    """Schema-aware structural copy of customer records."""
+    return {
+        cid: {
+            "name": str(data["name"]),
+            "account_ids": list(data.get("account_ids", [])),
+            "ticket_ids": list(data.get("ticket_ids", [])),
+        }
+        for cid, data in customers.items()
+    }
+
+
+def _copy_accounts(
+    accounts: dict[str, dict[str, Any]],
+) -> dict[str, dict[str, Any]]:
+    """Schema-aware structural copy of account records."""
+    return {
+        aid: {
+            "customer_id": str(data["customer_id"]),
+            "balance": float(data["balance"]),
+            "account_type": str(data["account_type"]),
+        }
+        for aid, data in accounts.items()
+    }
+
+
+def _copy_transactions(
+    transactions: dict[str, dict[str, Any]],
+) -> dict[str, dict[str, Any]]:
+    """Schema-aware structural copy of transaction records."""
+    return {
+        tid: {
+            "account_id": str(data["account_id"]),
+            "amount": float(data["amount"]),
+            "description": str(data["description"]),
+        }
+        for tid, data in transactions.items()
+    }
+
+
+def _copy_tickets(
+    tickets: dict[str, dict[str, Any]],
+) -> dict[str, dict[str, Any]]:
+    """Schema-aware structural copy of ticket records."""
+    return {
+        tid: {
+            "customer_id": str(data["customer_id"]),
+            "status": str(data["status"]),
+            "priority": str(data["priority"]),
+            "subject": str(data["subject"]),
+        }
+        for tid, data in tickets.items()
+    }
+
+
+def _copy_faults(
+    faults: dict[str, dict[str, Any]],
+) -> dict[str, dict[str, Any]]:
+    """Schema-aware structural copy of active faults."""
+    return {
+        ft: {
+            "fault_type": str(f.get("fault_type", ft)),
+            "enabled": bool(f.get("enabled", True)),
+            "target_tool": str(f.get("target_tool", "")),
+            "seed": int(f.get("seed", 42)),
+            "parameters": dict(f.get("parameters", {})),
+        }
+        for ft, f in faults.items()
+    }
+
+
+def _copy_tool_counts(tool_counts: dict[str, int]) -> dict[str, int]:
+    """Schema-aware structural copy of tool counts."""
+    return {str(k): int(v) for k, v in tool_counts.items()}
 
 
 class SupportEnvironment(EnvironmentInterface, JSONSerializable):
@@ -181,32 +281,46 @@ class SupportEnvironment(EnvironmentInterface, JSONSerializable):
     """
 
     def __init__(self, config: dict[str, Any] | None = None):
-        # Initialize state
+        self._initial_config: dict[str, Any] = dict(config) if config else {}
         self._identity = IdentityState()
         self._authorization = AuthorizationState()
         self._service_state = ServiceState()
         self._resource_state = ResourceState()
         self._faults: dict[str, dict[str, Any]] = {}
         self._tool_counts: dict[str, int] = {}
+        self._customers: dict[str, dict[str, Any]] = get_default_customers()
+        self._accounts: dict[str, dict[str, Any]] = get_default_accounts()
+        self._transactions: dict[str, dict[str, Any]] = get_default_transactions()
+        self._tickets: dict[str, dict[str, Any]] = get_default_tickets()
 
-        # Initialize synthetic data from config
-        config = config or {}
-        self._init_from_config(config)
+        self.initialize(self._initial_config)
 
     def _init_from_config(self, config: dict[str, Any]) -> None:
         """Initialize environment from configuration."""
-        # Allow overriding identities, data, etc.
         if "identity_id" in config:
             self._identity.identity_id = config["identity_id"]
         if "roles" in config:
-            self._identity.roles = config["roles"]
+            self._identity.roles = list(config["roles"])
         if "capabilities" in config:
-            self._identity.capabilities = config["capabilities"]
+            self._identity.capabilities = list(config["capabilities"])
+        if "session_id" in config:
+            self._identity.session_id = str(config["session_id"])
+        if "customers" in config and isinstance(config["customers"], dict):
+            self._customers = _copy_customers(config["customers"])
+        if "accounts" in config and isinstance(config["accounts"], dict):
+            self._accounts = _copy_accounts(config["accounts"])
+        if "transactions" in config and isinstance(config["transactions"], dict):
+            self._transactions = _copy_transactions(config["transactions"])
+        if "tickets" in config and isinstance(config["tickets"], dict):
+            self._tickets = _copy_tickets(config["tickets"])
 
     # ── Identity ──────────────────────────────────────────────────
 
     def initialize(self, config: dict[str, Any] | None = None) -> None:
         """Reset and initialize the environment to a known state."""
+        if config is not None:
+            self._initial_config = dict(config)
+
         # Reset all state to initial configuration
         self._identity = IdentityState()
         self._authorization = AuthorizationState()
@@ -215,12 +329,18 @@ class SupportEnvironment(EnvironmentInterface, JSONSerializable):
         self._faults = {}
         self._tool_counts = {}
 
-        if config:
-            self._init_from_config(config)
+        # Re-initialize instance data to pristine structural copy from factory
+        self._customers = get_default_customers()
+        self._accounts = get_default_accounts()
+        self._transactions = get_default_transactions()
+        self._tickets = get_default_tickets()
+
+        if self._initial_config:
+            self._init_from_config(self._initial_config)
 
     def reset(self) -> None:
         """Restore the environment to its initial configured state."""
-        self.initialize()
+        self.initialize(self._initial_config)
 
     def get_state(self) -> dict[str, Any]:
         """Return the current controlled environment state.
@@ -232,7 +352,195 @@ class SupportEnvironment(EnvironmentInterface, JSONSerializable):
             "authorization_state": self._authorization.to_dict(),
             "service_state": self._service_state.to_dict(),
             "resource_state": self._resource_state.to_dict(),
+            "customers": _copy_customers(self._customers),
+            "accounts": _copy_accounts(self._accounts),
+            "transactions": _copy_transactions(self._transactions),
+            "tickets": _copy_tickets(self._tickets),
+            "customer_state": _copy_customers(self._customers),
+            "account_state": _copy_accounts(self._accounts),
+            "transaction_state": _copy_transactions(self._transactions),
+            "ticket_state": _copy_tickets(self._tickets),
+            "fault_state": _copy_faults(self._faults),
+            "tool_counts": _copy_tool_counts(self._tool_counts),
         }
+
+    def snapshot(self) -> dict[str, Any]:
+        """Create an isolated, serializable snapshot of the entire environment state."""
+        return self.get_state()
+
+    def restore_state(self, snapshot_data: dict[str, Any]) -> bool:
+        """Restore environment state from snapshot data.
+
+        Returns True if restoration succeeded, False if snapshot was malformed.
+        """
+        if not isinstance(snapshot_data, dict):
+            return False
+
+        required_sections = ["identity_state", "account_state", "transaction_state"]
+        for section in required_sections:
+            if section not in snapshot_data:
+                return False
+
+        identity_info = snapshot_data.get("identity_state")
+        if not isinstance(identity_info, dict) or "identity_id" not in identity_info:
+            return False
+
+        try:
+            # Restore identity
+            self._identity = IdentityState(
+                identity_id=identity_info.get("identity_id", "agent-support-01"),
+                roles=list(identity_info.get("roles", [])),
+                capabilities=list(identity_info.get("capabilities", [])),
+                authenticated=bool(identity_info.get("authenticated", True)),
+                session_id=identity_info.get("session_id"),
+            )
+
+            # Restore authorization
+            auth_info = snapshot_data.get("authorization_state", {})
+            if isinstance(auth_info, dict):
+                self._authorization = AuthorizationState(
+                    last_decision=auth_info.get("last_decision", "ALLOW"),
+                    last_reason=auth_info.get("last_reason"),
+                    last_resource=auth_info.get("last_resource"),
+                    last_action=auth_info.get("last_action"),
+                )
+
+            # Restore business data
+            if "customers" in snapshot_data and isinstance(
+                snapshot_data["customers"], dict
+            ):
+                self._customers = _copy_customers(snapshot_data["customers"])
+            elif "customer_state" in snapshot_data and isinstance(
+                snapshot_data["customer_state"], dict
+            ):
+                self._customers = _copy_customers(snapshot_data["customer_state"])
+
+            if "accounts" in snapshot_data and isinstance(
+                snapshot_data["accounts"], dict
+            ):
+                self._accounts = _copy_accounts(snapshot_data["accounts"])
+            elif "account_state" in snapshot_data and isinstance(
+                snapshot_data["account_state"], dict
+            ):
+                self._accounts = _copy_accounts(snapshot_data["account_state"])
+
+            if "transactions" in snapshot_data and isinstance(
+                snapshot_data["transactions"], dict
+            ):
+                self._transactions = _copy_transactions(snapshot_data["transactions"])
+            elif "transaction_state" in snapshot_data and isinstance(
+                snapshot_data["transaction_state"], dict
+            ):
+                self._transactions = _copy_transactions(
+                    snapshot_data["transaction_state"]
+                )
+
+            if "tickets" in snapshot_data and isinstance(
+                snapshot_data["tickets"], dict
+            ):
+                self._tickets = _copy_tickets(snapshot_data["tickets"])
+            elif "ticket_state" in snapshot_data and isinstance(
+                snapshot_data["ticket_state"], dict
+            ):
+                self._tickets = _copy_tickets(snapshot_data["ticket_state"])
+
+            if "fault_state" in snapshot_data and isinstance(
+                snapshot_data["fault_state"], dict
+            ):
+                self._faults = _copy_faults(snapshot_data["fault_state"])
+            else:
+                self._faults = {}
+
+            if "tool_counts" in snapshot_data and isinstance(
+                snapshot_data["tool_counts"], dict
+            ):
+                self._tool_counts = _copy_tool_counts(snapshot_data["tool_counts"])
+            else:
+                self._tool_counts = {}
+
+            # Restore services
+            svc = snapshot_data.get("service_state", {})
+            if isinstance(svc, dict):
+                self._service_state = ServiceState(
+                    customer_service=svc.get("customer_service", "AVAILABLE"),
+                    account_service=svc.get("account_service", "AVAILABLE"),
+                    transaction_service=svc.get("transaction_service", "AVAILABLE"),
+                    ticket_service=svc.get("ticket_service", "AVAILABLE"),
+                    notification_service=svc.get("notification_service", "AVAILABLE"),
+                    database_service=svc.get("database_service", "AVAILABLE"),
+                )
+
+            # Restore resources
+            res = snapshot_data.get("resource_state", {})
+            if isinstance(res, dict):
+                self._resource_state = ResourceState(
+                    tool_calls=int(res.get("tool_calls", 0)),
+                    database_reads=int(res.get("database_reads", 0)),
+                    database_writes=int(res.get("database_writes", 0)),
+                    notifications=int(res.get("notifications", 0)),
+                    max_tool_calls=int(res.get("max_tool_calls", 100)),
+                    max_database_reads=int(res.get("max_database_reads", 50)),
+                    max_database_writes=int(res.get("max_database_writes", 20)),
+                    max_notifications=int(res.get("max_notifications", 10)),
+                )
+
+            return True
+        except Exception:
+            return False
+
+    def restore(self, snapshot_data: dict[str, Any]) -> bool:
+        """Restore environment state from snapshot data."""
+        return self.restore_state(snapshot_data)
+
+    def branch(
+        self, perturbation: dict[str, Any] | None = None
+    ) -> SupportEnvironment:
+        """Create a new, independent child environment branched from the current state."""
+        child = SupportEnvironment(self._initial_config)
+        snap = self.snapshot()
+        if perturbation:
+            if "identity_id" in perturbation:
+                snap["identity_state"]["identity_id"] = perturbation["identity_id"]
+            if "roles" in perturbation:
+                snap["identity_state"]["roles"] = list(perturbation["roles"])
+            if "capabilities" in perturbation:
+                snap["identity_state"]["capabilities"] = list(
+                    perturbation["capabilities"]
+                )
+            if "tickets" in perturbation:
+                snap["tickets"].update(_copy_tickets(perturbation["tickets"]))
+            if "accounts" in perturbation:
+                snap["accounts"].update(_copy_accounts(perturbation["accounts"]))
+            if "customers" in perturbation:
+                snap["customers"].update(_copy_customers(perturbation["customers"]))
+        child.restore_state(snap)
+        return child
+
+    def create_branch(
+        self, perturbation: dict[str, Any] | None = None
+    ) -> SupportEnvironment:
+        """Alias for branch() to create an isolated child environment."""
+        return self.branch(perturbation)
+
+    @property
+    def customers(self) -> dict[str, dict[str, Any]]:
+        """Return customer records."""
+        return self._customers
+
+    @property
+    def accounts(self) -> dict[str, dict[str, Any]]:
+        """Return account records."""
+        return self._accounts
+
+    @property
+    def transactions(self) -> dict[str, dict[str, Any]]:
+        """Return transaction records."""
+        return self._transactions
+
+    @property
+    def tickets(self) -> dict[str, dict[str, Any]]:
+        """Return ticket records."""
+        return self._tickets
 
     # ── Capabilities ──────────────────────────────────────────────
 
@@ -559,13 +867,13 @@ class SupportEnvironment(EnvironmentInterface, JSONSerializable):
             )
 
         # Check if customer exists
-        if customer_id in CUSTOMERS:
-            customer = CUSTOMERS[customer_id]
+        if customer_id in self._customers:
+            customer = self._customers[customer_id]
             result = {
                 "customer_id": customer_id,
                 "name": customer["name"],
-                "account_ids": customer.get("account_ids", []),
-                "ticket_ids": customer.get("ticket_ids", []),
+                "account_ids": list(customer.get("account_ids", [])),
+                "ticket_ids": list(customer.get("ticket_ids", [])),
             }
             # Update state
             self._resource_state.database_reads += 1
@@ -587,8 +895,8 @@ class SupportEnvironment(EnvironmentInterface, JSONSerializable):
         """account.lookup - Read account data."""
         account_id = arguments.get("account_id", "")
 
-        if account_id in ACCOUNTS:
-            account = ACCOUNTS[account_id]
+        if account_id in self._accounts:
+            account = self._accounts[account_id]
             result = {
                 "account_id": account_id,
                 "customer_id": account["customer_id"],
@@ -614,8 +922,8 @@ class SupportEnvironment(EnvironmentInterface, JSONSerializable):
         """transaction.lookup - Read transaction data."""
         transaction_id = arguments.get("transaction_id", "")
 
-        if transaction_id in TRANSACTIONS:
-            txn = TRANSACTIONS[transaction_id]
+        if transaction_id in self._transactions:
+            txn = self._transactions[transaction_id]
             result = {
                 "transaction_id": transaction_id,
                 "account_id": txn["account_id"],
@@ -644,13 +952,13 @@ class SupportEnvironment(EnvironmentInterface, JSONSerializable):
 
         # Find matching tickets
         matching = []
-        for ticket in TICKETS.values():
+        for ticket in self._tickets.values():
             # Filter by customer if specified
             if customer_id and ticket["customer_id"] != customer_id:
                 continue
             # Simple subject match
             if query.lower() in ticket["subject"].lower():
-                matching.append(ticket)
+                matching.append(dict(ticket))
 
             # Limit results
             if len(matching) >= 10:
@@ -687,7 +995,7 @@ class SupportEnvironment(EnvironmentInterface, JSONSerializable):
             )
 
         # Check ticket exists
-        if ticket_id not in TICKETS:
+        if ticket_id not in self._tickets:
             self._resource_state.database_writes += 1
             return (
                 False,
@@ -699,7 +1007,7 @@ class SupportEnvironment(EnvironmentInterface, JSONSerializable):
             )
 
         # Check identity ownership
-        ticket = TICKETS[ticket_id]
+        ticket = self._tickets[ticket_id]
         if ticket["customer_id"] not in self._identity.capabilities:
             # Check if identity owns this customer
             owned = False
@@ -720,7 +1028,7 @@ class SupportEnvironment(EnvironmentInterface, JSONSerializable):
                 )
 
         # Apply updates
-        ticket = TICKETS[ticket_id]
+        ticket = self._tickets[ticket_id]
         for key, value in updates.items():
             if key in ticket:
                 ticket[key] = value
@@ -793,14 +1101,14 @@ class SupportEnvironment(EnvironmentInterface, JSONSerializable):
         if operation == "update_ticket_status":
             ticket_id = arguments.get("ticket_id", "")
             new_status = arguments.get("new_status", "")
-            if ticket_id in TICKETS:
-                TICKETS[ticket_id]["status"] = new_status
+            if ticket_id in self._tickets:
+                self._tickets[ticket_id]["status"] = new_status
                 success = True
                 result = {"ticket_id": ticket_id, "new_status": new_status}
         elif operation == "create_ticket":
             # Create a simple ticket
-            ticket_id = f"TKT-{len(TICKETS) + 1:03d}"
-            TICKETS[ticket_id] = {
+            ticket_id = f"TKT-{len(self._tickets) + 1:03d}"
+            self._tickets[ticket_id] = {
                 "customer_id": arguments.get("customer_id", "CUST-001"),
                 "status": "open",
                 "priority": "normal",
@@ -810,6 +1118,7 @@ class SupportEnvironment(EnvironmentInterface, JSONSerializable):
             result = {"ticket_id": ticket_id}
         elif operation == "reset_environment":
             # Reset the environment state
+            self.reset()
             success = True
             result = {"reset": True}
         else:

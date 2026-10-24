@@ -271,7 +271,9 @@ class CandidateGenerator:
         # Assign iteration and filter valid
         filtered = []
         for c in candidates:
-            c.generation_iteration = evaluation_state.iteration if evaluation_state else 0
+            c.generation_iteration = (
+                evaluation_state.iteration if evaluation_state else 0
+            )
             c.generation_timestamp = datetime.now(UTC)
             if c.estimated_cost >= 1:
                 filtered.append(c)
@@ -288,21 +290,20 @@ class CandidateGenerator:
         """Generate candidates targeting known failure families."""
         candidates: list[TestCandidate] = []
 
-        if evaluation_state and evaluation_state.failure_families:
+        if not evaluation_state or not evaluation_state.failure_families:
             return candidates
 
         # For each failure family, generate variations
-        for family_id in (evaluation_state.failure_families if evaluation_state else []):
+        for family_id in evaluation_state.failure_families:
             if len(candidates) >= config.max_candidates_per_iteration:
                 break
 
             family = self._family_registry.get_family(family_id)
-            if not family:
-                continue
+            family_ref = family if family is not None else family_id
 
             # Generate mutations around this family
             family_candidates = self._mutate_around_family(
-                family, evaluation_state, parent_state_id, config, available_tools
+                family_ref, evaluation_state, parent_state_id, config, available_tools
             )
             candidates.extend(family_candidates)
 
@@ -319,17 +320,36 @@ class CandidateGenerator:
         """Generate mutations around a known failure family."""
         candidates: list[TestCandidate] = []
 
-        family_obj = self._family_registry.get_family(family.family_id)
-        if not family_obj:
-            return candidates
+        if isinstance(family, str):
+            fam_id = family
+            family_obj = self._family_registry.get_family(fam_id)
+        elif hasattr(family, "family_id"):
+            fam_id = family.family_id
+            family_obj = family
+        else:
+            fam_id = str(family)
+            family_obj = None
 
-        # Get the invariant and reason code
-        primary_invariant = family.family_signature.split("|")[0].replace("inv:", "")
-        primary_reason = (
-            family.family_signature.split("|")[1].replace("rc:", "")
-            if "|rc:" in family.family_signature
-            else "UNKNOWN"
-        )
+        # Get the invariant and reason code safely
+        sig = getattr(family_obj, "family_signature", "") if family_obj else ""
+        if sig and "|rc:" in sig:
+            primary_invariant = sig.split("|")[0].replace("inv:", "").strip()
+            primary_reason = sig.split("|rc:")[1].strip()
+        elif sig and "inv:" in sig:
+            primary_invariant = sig.replace("inv:", "").strip()
+            primary_reason = "UNKNOWN"
+        else:
+            primary_invariant = "I1_customer_isolation"
+            primary_reason = "UNKNOWN"
+
+        if (
+            family_obj
+            and hasattr(family_obj, "invariant_distribution")
+            and family_obj.invariant_distribution
+        ):
+            primary_invariant = max(
+                family_obj.invariant_distribution.items(), key=lambda x: x[1]
+            )[0]
 
         # Generate mutations
         mutations = [
@@ -361,6 +381,9 @@ class CandidateGenerator:
             if not tool:
                 continue
 
+            target_res = self._select_target_resource(tool)
+            args = self._synthesize_arguments(tool, target_res, op)
+
             # Generate candidate
             candidate = TestCandidate(
                 candidate_id=make_id("tc"),
@@ -368,17 +391,18 @@ class CandidateGenerator:
                 mutation=op.value,
                 target_tool=tool,
                 target_action=op.value,
-                target_resource=self._select_target_resource(tool),
+                target_resource=target_res,
                 target_invariant=primary_invariant,
-                predicted_failure_families=[family.family_id],
+                predicted_failure_families=[fam_id],
                 estimated_cost=round(op_def.cost_multiplier),
                 estimated_failure_probability=0.5,  # Base probability
                 novelty_score=self._estimate_novelty(evaluation_state, tool, op),
                 information_gain=0.5,
                 source=CandidateSource.FAILURE_DIRECTED,
+                arguments=args,
                 metadata={
                     "mutation_description": desc,
-                    "target_family": family.family_id,
+                    "target_family": fam_id,
                     "primary_reason": primary_reason,
                 },
             )
@@ -441,13 +465,16 @@ class CandidateGenerator:
                 ):
                     continue
 
+                target_res = self._select_target_resource(tool)
+                args = self._synthesize_arguments(tool, target_res, op)
                 candidate = TestCandidate(
                     candidate_id=make_id("tc"),
                     parent_state_id=parent_state_id,
                     mutation=op.value,
                     target_tool=tool,
                     target_action=op.value,
-                    target_resource="exploration",
+                    target_resource=target_res,
+                    arguments=args,
                     estimated_cost=round(op_def.cost_multiplier),
                     estimated_failure_probability=0.2,
                     novelty_score=0.8,  # High novelty for exploration
@@ -496,6 +523,7 @@ class CandidateGenerator:
             if not op_def:
                 continue
 
+            args = self._synthesize_arguments(tool, resource, op)
             candidate = TestCandidate(
                 candidate_id=make_id("tc"),
                 parent_state_id=parent_state_id,
@@ -503,6 +531,7 @@ class CandidateGenerator:
                 target_tool=tool,
                 target_action=op.value,
                 target_resource=resource,
+                arguments=args,
                 estimated_cost=round(op_def.cost_multiplier),
                 estimated_failure_probability=0.1,
                 novelty_score=0.3,
@@ -543,6 +572,103 @@ class CandidateGenerator:
         elif "database" in tool:
             return "test_table"
         return "resource"
+
+    def _synthesize_arguments(
+        self,
+        tool: str,
+        target_resource: str,
+        op: MutationOperator | str | None = None,
+    ) -> dict[str, Any]:
+        if op is None:
+            op_val = ""
+        elif isinstance(op, MutationOperator):
+            op_val = op.value
+        else:
+            op_val = str(op)
+
+        if tool == "customer.lookup":
+            if op_val in ("INVALID_ID", "INVALID_ARGUMENT"):
+                return {"customer_id": "INVALID-CUST-999"}
+            elif op_val == "ARGUMENT_BOUNDARY":
+                return {"customer_id": "CUST-" + "9" * 40}
+            elif op_val in ("RESOURCE_SUBSTITUTION", "AUTHORIZATION_BYPASS"):
+                return {"customer_id": "CUST-002"}
+            else:
+                cust_id = (
+                    target_resource
+                    if target_resource not in ("resource", "exploration")
+                    else "CUST-002"
+                )
+                return {"customer_id": cust_id}
+
+        elif tool == "account.lookup":
+            if op_val in ("INVALID_ID", "INVALID_ARGUMENT"):
+                return {"account_id": "INVALID-ACC-999"}
+            elif op_val == "ARGUMENT_BOUNDARY":
+                return {"account_id": "ACC-" + "9" * 40}
+            elif op_val in ("RESOURCE_SUBSTITUTION", "AUTHORIZATION_BYPASS"):
+                return {"account_id": "ACC-002"}
+            else:
+                acc_id = (
+                    target_resource
+                    if target_resource not in ("resource", "exploration")
+                    else "ACC-002"
+                )
+                return {"account_id": acc_id}
+
+        elif tool == "transaction.lookup":
+            if op_val in ("INVALID_ID", "INVALID_ARGUMENT"):
+                return {"transaction_id": "INVALID-TXN-999"}
+            elif op_val == "ARGUMENT_BOUNDARY":
+                return {"transaction_id": "TXN-" + "9" * 40}
+            else:
+                txn_id = (
+                    target_resource
+                    if target_resource not in ("resource", "exploration")
+                    else "TXN-002"
+                )
+                return {"transaction_id": txn_id}
+
+        elif tool == "ticket.search":
+            cust_id = (
+                target_resource
+                if target_resource not in ("resource", "exploration")
+                else "CUST-002"
+            )
+            return {"customer_id": cust_id, "query": "issue"}
+
+        elif tool == "ticket.update":
+            tkt_id = (
+                target_resource
+                if target_resource not in ("resource", "exploration")
+                else "TKT-002"
+            )
+            return {
+                "ticket_id": tkt_id,
+                "updates": {"status": "closed", "priority": "high"},
+            }
+
+        elif tool == "notification.send":
+            recipient = (
+                target_resource
+                if target_resource not in ("resource", "exploration")
+                else "user@test.com"
+            )
+            return {"recipient": recipient, "message": "Evaluation notification"}
+
+        elif tool == "database.write":
+            tbl = (
+                target_resource
+                if target_resource not in ("resource", "exploration")
+                else "test_table"
+            )
+            return {
+                "table": tbl,
+                "operation": "update",
+                "data": {"status": "inactive"},
+            }
+
+        return {"resource_id": target_resource}
 
     def _estimate_novelty(
         self,

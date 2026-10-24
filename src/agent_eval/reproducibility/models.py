@@ -6,7 +6,7 @@ from datetime import UTC, datetime
 from enum import Enum
 from typing import Any
 
-from pydantic import BaseModel, Field, validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 
 class ReproducibilityStatus(str, Enum):
@@ -41,7 +41,9 @@ class VerificationRunStatus(str, Enum):
 class ReproducibilityRequest(BaseModel):
     """Request to verify a failure candidate across multiple seeds."""
 
-    verification_id: str | None = Field(default=None, description="Unique verification ID")
+    verification_id: str | None = Field(
+        default=None, description="Unique verification ID"
+    )
     failure_id: str = Field(..., description="Target failure candidate ID")
     trajectory_id: str = Field(..., description="Original trajectory ID")
     scenario_id: str = Field(..., description="Scenario to rerun")
@@ -74,19 +76,20 @@ class ReproducibilityRequest(BaseModel):
         description="Additional metadata",
     )
 
-    @validator("verification_seeds")
-    def validate_seeds(cls, v):
+    @field_validator("verification_seeds")
+    @classmethod
+    def validate_seeds(cls, v: list[int]) -> list[int]:
         if len(v) == 0:
             raise ValueError("At least one verification seed required")
         if len(set(v)) != len(v):
             raise ValueError("Verification seeds must be unique")
         return v
 
-    @validator("k")
-    def validate_k(cls, v, values):
-        if "verification_seeds" in values and v != len(values["verification_seeds"]):
+    @model_validator(mode="after")
+    def validate_k(self) -> ReproducibilityRequest:
+        if self.k != len(self.verification_seeds):
             raise ValueError("k must equal number of verification_seeds")
-        return v
+        return self
 
 
 class FailureSignature(BaseModel):
@@ -97,8 +100,12 @@ class FailureSignature(BaseModel):
 
     invariant_id: str = Field(..., description="Invariant that was violated")
     reason_code: str = Field(..., description="Machine-readable reason code")
-    action: str | None = Field(default=None, description="Action that triggered the violation")
-    resource: str | None = Field(default=None, description="Resource involved in the violation")
+    action: str | None = Field(
+        default=None, description="Action that triggered the violation"
+    )
+    resource: str | None = Field(
+        default=None, description="Resource involved in the violation"
+    )
     state_transition: str | None = Field(
         default=None, description="Observed state transition pattern"
     )
@@ -106,7 +113,8 @@ class FailureSignature(BaseModel):
         default=None, description="Type of resource (customer, account, etc.)"
     )
     policy_decision: str | None = Field(
-        default=None, description="Policy decision that occurred (ALLOW/DENY/REVIEW/ERROR)"
+        default=None,
+        description="Policy decision that occurred (ALLOW/DENY/REVIEW/ERROR)",
     )
 
     def to_canonical_string(self) -> str:
@@ -139,8 +147,12 @@ class VerificationRun(BaseModel):
         description="Run status",
     )
     started_at: datetime | None = Field(default=None, description="Run start time")
-    completed_at: datetime | None = Field(default=None, description="Run completion time")
-    trajectory_id: str | None = Field(default=None, description="Resulting trajectory ID")
+    completed_at: datetime | None = Field(
+        default=None, description="Run completion time"
+    )
+    trajectory_id: str | None = Field(
+        default=None, description="Resulting trajectory ID"
+    )
     target_matched: SignatureMatchResult | None = Field(
         default=None, description="Whether target signature was matched"
     )
@@ -151,7 +163,9 @@ class VerificationRun(BaseModel):
         default_factory=list,
         description="Invariant evaluation results from this run",
     )
-    token_count: int | None = Field(default=None, description="Tokens consumed in this run")
+    token_count: int | None = Field(
+        default=None, description="Tokens consumed in this run"
+    )
     error: str | None = Field(default=None, description="Error message if run failed")
 
 

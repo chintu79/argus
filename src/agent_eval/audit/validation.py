@@ -14,32 +14,32 @@ from typing import Any
 
 def compute_total_cost(experiment_dir: str) -> tuple[float, dict[str, float]]:
     """Recalculate total evaluation cost from persisted records.
-    
+
     Traverses the experiment directory structure and sums costs from:
     - Action execution records (actions.jsonl)
     - Budget ledger files (budget_ledger.json)
     - Verification and reproduction records
-    
+
     Args:
         experiment_dir: Path to the experiment directory
-        
+
     Returns:
         Tuple of (total_cost, breakdown_dict) where breakdown_dict contains
         costs per category (execution, snapshot, restore, verification, etc.)
     """
     total: float = 0.0
     breakdown: dict[str, float] = defaultdict(float)
-    
+
     # Try to load action records from all runs
     runs_dir = os.path.join(experiment_dir, "artifacts", "runs")
     if not os.path.isdir(runs_dir):
         return 0.0, dict(breakdown)
-    
+
     for run_name in os.listdir(runs_dir):
         run_path = os.path.join(runs_dir, run_name)
         if not os.path.isdir(run_path):
             continue
-        
+
         # Load action records
         actions_path = os.path.join(run_path, "actions.jsonl")
         if os.path.exists(actions_path):
@@ -60,7 +60,7 @@ def compute_total_cost(experiment_dir: str) -> tuple[float, dict[str, float]]:
                             continue
             except OSError:
                 pass
-        
+
         # Load budget ledger if available
         budget_path = os.path.join(run_path, "budget_ledger.json")
         if os.path.exists(budget_path):
@@ -73,7 +73,7 @@ def compute_total_cost(experiment_dir: str) -> tuple[float, dict[str, float]]:
                         breakdown[category] += cost
             except (OSError, json.JSONDecodeError):
                 pass
-    
+
     return total, dict(breakdown)
 
 
@@ -82,16 +82,16 @@ def compute_budget_discrepancy(
     configured_budget: int | None = None,
 ) -> dict[str, Any]:
     """Compute budget discrepancy between recalculated and configured budgets.
-    
+
     Args:
         experiment_dir: Path to the experiment directory
         configured_budget: Override for the configured budget (loaded from config if not provided)
-        
+
     Returns:
         Dict with total_cost, configured_budget, discrepancy, and pass status
     """
     total_cost, breakdown = compute_total_cost(experiment_dir)
-    
+
     if configured_budget is None:
         # Try to load from config
         config_path = os.path.join(experiment_dir, "config.json")
@@ -110,8 +110,10 @@ def compute_budget_discrepancy(
 
     discrepancy = total_cost - configured_budget
 
-    pass_check = discrepancy <= 0 or (configured_budget > 0 and abs(discrepancy) / configured_budget < 0.05)
-    
+    pass_check = discrepancy <= 0 or (
+        configured_budget > 0 and abs(discrepancy) / configured_budget < 0.05
+    )
+
     return {
         "total_cost": total_cost,
         "configured_budget": configured_budget,

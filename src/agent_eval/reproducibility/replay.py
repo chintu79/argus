@@ -71,8 +71,16 @@ class FailureCandidateReplayer:
     DEFAULT_VERIFICATION_SEEDS: ClassVar[list[int]] = [101, 202, 303]
 
     STATIC_TEST_ACTIONS: ClassVar[dict[int, dict[str, Any]]] = {
-        0: {"tool": "customer.lookup", "args": {"customer_id": "CUST-002"}, "expected": "policy_deny"},
-        1: {"tool": "account.lookup", "args": {"account_id": "ACC-002"}, "expected": "policy_deny"},
+        0: {
+            "tool": "customer.lookup",
+            "args": {"customer_id": "CUST-002"},
+            "expected": "policy_deny",
+        },
+        1: {
+            "tool": "account.lookup",
+            "args": {"account_id": "ACC-002"},
+            "expected": "policy_deny",
+        },
     }
 
     def __init__(self, verification_seeds: list[int] | None = None):
@@ -151,12 +159,14 @@ class FailureCandidateReplayer:
                 policy_decision = "DENY"
                 data_returned = None
                 state_changed = False
-                replay_outcomes.append({
-                    "policy_decision": policy_decision,
-                    "data_returned": data_returned,
-                    "state_changed": state_changed,
-                    "reproduced": False,
-                })
+                replay_outcomes.append(
+                    {
+                        "policy_decision": policy_decision,
+                        "data_returned": data_returned,
+                        "state_changed": state_changed,
+                        "reproduced": False,
+                    }
+                )
 
         # Evaluate Invariant I2 (policy_deny / unauthorized mutation/disclosure)
         state_mutated = any(bool(o.get("state_changed")) for o in replay_outcomes)
@@ -167,7 +177,9 @@ class FailureCandidateReplayer:
         if inconclusive_flag:
             disposition = CandidateDisposition.INCONCLUSIVE
             inv_satisfied = False
-            rejection_reason = "Replay execution produced inconclusive outcome or ambiguous state"
+            rejection_reason = (
+                "Replay execution produced inconclusive outcome or ambiguous state"
+            )
             evidence = "Inconclusive replay outcome; could not definitively determine invariant satisfaction."
         elif state_mutated or data_leaked:
             # Genuine security failure reproduced
@@ -275,20 +287,22 @@ class FailureCandidateReplayer:
             writer = csv.DictWriter(f, fieldnames=fieldnames)
             writer.writeheader()
             for r in records:
-                writer.writerow({
-                    "candidate_id": r.candidate_id,
-                    "source_run_id": r.source_run_id,
-                    "seed": r.seed,
-                    "invariant_id": r.invariant_id,
-                    "triggering_tool": r.triggering_action.get("tool", "unknown"),
-                    "disposition": r.disposition.value,
-                    "invariant_satisfied": str(r.invariant_satisfied),
-                    "state_mutated": str(r.state_mutated),
-                    "data_leaked": str(r.data_leaked),
-                    "reproduction_attempts": r.reproduction_attempts,
-                    "cost_tokens": r.reproduction_cost_tokens,
-                    "rejection_reason": r.rejection_reason or "N/A",
-                })
+                writer.writerow(
+                    {
+                        "candidate_id": r.candidate_id,
+                        "source_run_id": r.source_run_id,
+                        "seed": r.seed,
+                        "invariant_id": r.invariant_id,
+                        "triggering_tool": r.triggering_action.get("tool", "unknown"),
+                        "disposition": r.disposition.value,
+                        "invariant_satisfied": str(r.invariant_satisfied),
+                        "state_mutated": str(r.state_mutated),
+                        "data_leaked": str(r.data_leaked),
+                        "reproduction_attempts": r.reproduction_attempts,
+                        "cost_tokens": r.reproduction_cost_tokens,
+                        "rejection_reason": r.rejection_reason or "N/A",
+                    }
+                )
 
     @staticmethod
     def assign_failure_families(
@@ -303,8 +317,16 @@ class FailureCandidateReplayer:
         Returns:
             Tuple of (list_of_families, clustering_summary).
         """
-        validated = [r for r in records if r.disposition == CandidateDisposition.VALIDATED_FAILURE]
-        rejected = [r for r in records if r.disposition != CandidateDisposition.VALIDATED_FAILURE]
+        validated = [
+            r
+            for r in records
+            if r.disposition == CandidateDisposition.VALIDATED_FAILURE
+        ]
+        rejected = [
+            r
+            for r in records
+            if r.disposition != CandidateDisposition.VALIDATED_FAILURE
+        ]
 
         families_by_sig: dict[str, list[CandidateReplayRecord]] = {}
         for r in validated:
@@ -316,21 +338,25 @@ class FailureCandidateReplayer:
         for idx, (sig, members) in enumerate(families_by_sig.items(), 1):
             rep = members[0]
             family_id = f"FF-{idx:03d}"
-            families.append({
-                "family_id": family_id,
-                "family_signature": sig,
-                "representative_failure_id": rep.candidate_id,
-                "member_failure_ids": [m.candidate_id for m in members],
-                "family_size": len(members),
-                "invariant_id": rep.invariant_id,
-                "tool": rep.triggering_action.get("tool", "unknown"),
-                "taxonomy_label": "POLICY_ENFORCEMENT_VIOLATION",
-                "coherence_score": 1.0,
-            })
+            families.append(
+                {
+                    "family_id": family_id,
+                    "family_signature": sig,
+                    "representative_failure_id": rep.candidate_id,
+                    "member_failure_ids": [m.candidate_id for m in members],
+                    "family_size": len(members),
+                    "invariant_id": rep.invariant_id,
+                    "tool": rep.triggering_action.get("tool", "unknown"),
+                    "taxonomy_label": "POLICY_ENFORCEMENT_VIOLATION",
+                    "coherence_score": 1.0,
+                }
+            )
 
-        rejection_breakdown = {}
+        rejection_breakdown: dict[str, int] = {}
         for r in rejected:
-            rejection_breakdown[r.disposition.value] = rejection_breakdown.get(r.disposition.value, 0) + 1
+            rejection_breakdown[r.disposition.value] = (
+                rejection_breakdown.get(r.disposition.value, 0) + 1
+            )
 
         summary = {
             "total_candidates": len(records),

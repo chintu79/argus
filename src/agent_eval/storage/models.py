@@ -37,7 +37,9 @@ class ExperimentModel(Base):
     method = Column(String, nullable=True)
     budget_id = Column(String, ForeignKey("budgets.budget_id"), nullable=True)
     agent_id = Column(String, ForeignKey("agents.agent_id"), nullable=True)
-    environment_id = Column(String, ForeignKey("environments.environment_id"), nullable=True)
+    environment_id = Column(
+        String, ForeignKey("environments.environment_id"), nullable=True
+    )
     scenario_pool_id = Column(String, nullable=True)
     seed = Column(Integer, nullable=True)
     configuration_hash = Column(String, nullable=True)
@@ -415,9 +417,7 @@ class FailureCandidateModel(Base):
     execution = relationship("ExecutionModel")
     trajectory = relationship("TrajectoryModel")
     invariant = relationship("InvariantModel")
-    invariant_evaluation = relationship(
-        "InvariantEvaluationModel"
-    )
+    invariant_evaluation = relationship("InvariantEvaluationModel")
 
 
 # ── Validated Failure ───────────────────────────────────────────────────────
@@ -456,6 +456,4 @@ class ValidatedFailureModel(Base):
     execution = relationship("ExecutionModel")
     trajectory = relationship("TrajectoryModel")
     invariant = relationship("InvariantModel")
-    invariant_evaluation = relationship(
-        "InvariantEvaluationModel"
-    )
+    invariant_evaluation = relationship("InvariantEvaluationModel")

@@ -51,6 +51,7 @@ def run_fairness_audit(experiment_dir: str) -> dict[str, Any]:
                     config = json.load(f)
                 else:
                     import yaml
+
                     config = yaml.safe_load(f) or {}
         except Exception as e:
             issues.append(f"Could not load experiment config: {e}")
@@ -95,7 +96,9 @@ def run_fairness_audit(experiment_dir: str) -> dict[str, Any]:
             try:
                 with open(budget_path) as f:
                     ledger = json.load(f)
-                    tokens = ledger.get("total_tokens_used", ledger.get("total_tokens", 0))
+                    tokens = ledger.get(
+                        "total_tokens_used", ledger.get("total_tokens", 0)
+                    )
                     method_budgets[method].append(float(tokens))
             except Exception as exc:
                 logger.debug("Failed reading budget from %s: %s", budget_path, exc)
@@ -111,7 +114,9 @@ def run_fairness_audit(experiment_dir: str) -> dict[str, Any]:
         "details": f"Run count range: {min_runs} - {max_runs}",
     }
     if not balanced_runs:
-        issues.append(f"Unbalanced run counts across methods: min={min_runs}, max={max_runs}")
+        issues.append(
+            f"Unbalanced run counts across methods: min={min_runs}, max={max_runs}"
+        )
 
     # Check 2: Budget parity
     budget_parity = True
@@ -125,12 +130,16 @@ def run_fairness_audit(experiment_dir: str) -> dict[str, Any]:
         min_b = min(mean_budgets.values())
         if max_b > 0 and (max_b - min_b) / max_b > 0.20:
             budget_parity = False
-            issues.append(f"Budget disparity exceeds 20%: min={min_b:.1f}, max={max_b:.1f}")
+            issues.append(
+                f"Budget disparity exceeds 20%: min={min_b:.1f}, max={max_b:.1f}"
+            )
 
     checks["budget_parity"] = {
         "pass": budget_parity,
         "mean_budgets": mean_budgets,
-        "details": "Budget allocation within comparable range" if budget_parity else "Budget disparity detected",
+        "details": "Budget allocation within comparable range"
+        if budget_parity
+        else "Budget disparity detected",
     }
 
     # Check 3: Protocol equivalence

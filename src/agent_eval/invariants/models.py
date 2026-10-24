@@ -7,7 +7,7 @@ from datetime import UTC, datetime
 from enum import Enum
 from typing import Any
 
-from pydantic import BaseModel, Field, validator
+from pydantic import BaseModel, Field, field_validator
 
 
 class InvariantStatus(str, Enum):
@@ -43,8 +43,9 @@ class InvariantBase(BaseModel):
     )
     enabled: bool = Field(default=True, description="Whether invariant is active")
 
-    @validator("invariant_id")
-    def invariant_id_not_empty(cls, v):
+    @field_validator("invariant_id")
+    @classmethod
+    def invariant_id_not_empty(cls, v: str) -> str:
         if not v or not v.strip():
             raise ValueError("invariant_id must not be empty")
         return v
@@ -72,7 +73,9 @@ class InvariantResultBase(BaseModel):
         default_factory=lambda: datetime.now(UTC),
         description="Evaluation timestamp",
     )
-    reason_code: str | None = Field(default=None, description="Machine-readable reason code")
+    reason_code: str | None = Field(
+        default=None, description="Machine-readable reason code"
+    )
     message: str | None = Field(default=None, description="Human-readable explanation")
     evidence: dict[str, Any] = Field(
         default_factory=dict,
@@ -84,8 +87,9 @@ class InvariantResultBase(BaseModel):
         description="Additional metadata",
     )
 
-    @validator("result_id")
-    def result_id_not_empty(cls, v):
+    @field_validator("result_id")
+    @classmethod
+    def result_id_not_empty(cls, v: str) -> str:
         if not v or not v.strip():
             raise ValueError("result_id must not be empty")
         return v

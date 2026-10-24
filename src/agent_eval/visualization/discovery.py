@@ -112,8 +112,14 @@ def plot_discovery_curves(
 
     # Color palette - colorblind safe
     colors = [
-        "#0173B2", "#DE8F05", "#029E73", "#DD1818", "#7E1F7E",
-        "#E08C38", "#6F9966", "#B4C6E7",
+        "#0173B2",
+        "#DE8F05",
+        "#029E73",
+        "#DD1818",
+        "#7E1F7E",
+        "#E08C38",
+        "#6F9966",
+        "#B4C6E7",
     ]
 
     fig, ax = plt.subplots(figsize=(10, 6))
@@ -140,9 +146,7 @@ def plot_discovery_curves(
             # Normalize by budget - we'll use a default budget of 50000
             # or read it from the experiment config if available
             budget = 50000  # default; should come from experiment config
-            normalized_budget = min(
-                run_metric.tokens_used / budget, 1.0
-            )
+            normalized_budget = min(run_metric.tokens_used / budget, 1.0)
             ax.plot(
                 normalized_budget,
                 run_metric.vff,
@@ -175,8 +179,15 @@ def plot_discovery_curves(
         ys = [p[1] for p in valid_points]
 
         # Plot the points
-        ax.plot(xs, ys, "o-", color=color, alpha=0.8, linewidth=2,
-                label=f"{method} aggregate")
+        ax.plot(
+            xs,
+            ys,
+            "o-",
+            color=color,
+            alpha=0.8,
+            linewidth=2,
+            label=f"{method} aggregate",
+        )
 
     # Add budget boundary line
     ax.axvline(x=1.0, color="gray", linestyle="--", alpha=0.5, label="Budget boundary")
@@ -196,8 +207,10 @@ def plot_discovery_curves(
     )
     ax.grid(True, alpha=0.3)
     ax.legend(
-        bbox_to_anchor=(1.05, 1), loc="upper left",
-        borderaxespad=0., fontsize=9,
+        bbox_to_anchor=(1.05, 1),
+        loc="upper left",
+        borderaxespad=0.0,
+        fontsize=9,
     )
 
     # Tight layout
@@ -242,7 +255,8 @@ def plot_seed_visibility_curves(
 
     # Filter runs by method if specified
     filtered_runs = {
-        rid: rm for rid, rm in data.runs.items()
+        rid: rm
+        for rid, rm in data.runs.items()
         if method is None or rm.method == method
     }
 
@@ -261,8 +275,14 @@ def plot_seed_visibility_curves(
     fig, ax = plt.subplots(figsize=(10, 6))
 
     colors = [
-        "#0173B2", "#DE8F05", "#029E73", "#DD1818", "#7E1F7E",
-        "#E08C38", "#6F9966", "#B4C6E7",
+        "#0173B2",
+        "#DE8F05",
+        "#029E73",
+        "#DD1818",
+        "#7E1F7E",
+        "#E08C38",
+        "#6F9966",
+        "#B4C6E7",
     ]
 
     # Plot each seed's observed point
@@ -293,8 +313,10 @@ def plot_seed_visibility_curves(
     )
     ax.grid(True, alpha=0.3)
     ax.legend(
-        bbox_to_anchor=(1.05, 1), loc="upper left",
-        borderaxespad=0., fontsize=9,
+        bbox_to_anchor=(1.05, 1),
+        loc="upper left",
+        borderaxespad=0.0,
+        fontsize=9,
     )
 
     plt.tight_layout()

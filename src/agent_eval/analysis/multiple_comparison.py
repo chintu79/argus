@@ -124,9 +124,11 @@ def pairwise_comparisons(
                 # Independent test or friedman
                 try:
                     from scipy import stats as scipy_stats
+
                     if paired:
-                        stat, p = scipy_stats.wilcoxon(a_values, b_values,
-                                                       alternative="two-sided")
+                        stat, p = scipy_stats.wilcoxon(
+                            a_values, b_values, alternative="two-sided"
+                        )
                     else:
                         # Use Mann-Whitney U for independent
                         stat, p = scipy_stats.mannwhitneyu(
@@ -162,7 +164,9 @@ def pairwise_comparisons(
                 "effect_size": delta,
                 "direction": direction,
                 "evidence_status": (
-                    "SUPPORTED" if p < alpha else "NOT_SUPPORTED"
+                    "SUPPORTED"
+                    if p < alpha
+                    else "NOT_SUPPORTED"
                     if p >= alpha
                     else "INCONCLUSIVE"
                 ),

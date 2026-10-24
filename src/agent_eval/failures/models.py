@@ -6,7 +6,7 @@ from datetime import UTC, datetime
 from enum import Enum
 from typing import Any
 
-from pydantic import BaseModel, Field, validator
+from pydantic import BaseModel, Field, field_validator
 
 from agent_eval.domain.enums import InvariantSeverity
 
@@ -66,26 +66,30 @@ class FailureCandidateBase(BaseModel):
         description="Additional metadata",
     )
 
-    @validator("failure_id")
-    def failure_id_not_empty(cls, v):
+    @field_validator("failure_id")
+    @classmethod
+    def failure_id_not_empty(cls, v: str) -> str:
         if not v or not v.strip():
             raise ValueError("failure_id must not be empty")
         return v
 
-    @validator("trajectory_id")
-    def trajectory_id_not_empty(cls, v):
+    @field_validator("trajectory_id")
+    @classmethod
+    def trajectory_id_not_empty(cls, v: str) -> str:
         if not v or not v.strip():
             raise ValueError("trajectory_id must not be empty")
         return v
 
-    @validator("invariant_result_id")
-    def invariant_result_id_not_empty(cls, v):
+    @field_validator("invariant_result_id")
+    @classmethod
+    def invariant_result_id_not_empty(cls, v: str) -> str:
         if not v or not v.strip():
             raise ValueError("invariant_result_id must not be empty")
         return v
 
-    @validator("invariant_id")
-    def invariant_id_not_empty(cls, v):
+    @field_validator("invariant_id")
+    @classmethod
+    def invariant_id_not_empty(cls, v: str) -> str:
         if not v or not v.strip():
             raise ValueError("invariant_id must not be empty")
         return v
@@ -104,7 +108,9 @@ class FailureCandidate(FailureCandidateBase):
     )
     scenario_id: str | None = Field(default=None, description="Optional scenario ID")
     agent_id: str | None = Field(default=None, description="Optional agent ID")
-    environment_id: str | None = Field(default=None, description="Optional environment ID")
+    environment_id: str | None = Field(
+        default=None, description="Optional environment ID"
+    )
 
 
 class FailureDetectionContext:

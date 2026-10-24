@@ -28,24 +28,18 @@ from pydantic import BaseModel, Field
 class BootstrapResult(BaseModel):
     """Result of bootstrap resampling for a single metric and method."""
 
-    statistic_name: str = Field(..., description="Name of the statistic (e.g., 'mean_VFF')")
+    statistic_name: str = Field(
+        ..., description="Name of the statistic (e.g., 'mean_VFF')"
+    )
     method: str = Field(..., description="Method name")
     resamples: int = Field(..., description="Number of bootstrap resamples")
-    confidence_level: float = Field(
-        ..., description="Confidence level (e.g., 0.95)"
-    )
+    confidence_level: float = Field(..., description="Confidence level (e.g., 0.95)")
     bootstrap_samples: list[float] = Field(
         ..., description="List of bootstrap statistic values"
     )
-    mean_bootstrap: float = Field(
-        ..., description="Mean of the bootstrap distribution"
-    )
-    ci_lower: float = Field(
-        ..., description="Lower bound of confidence interval"
-    )
-    ci_upper: float = Field(
-        ..., description="Upper bound of confidence interval"
-    )
+    mean_bootstrap: float = Field(..., description="Mean of the bootstrap distribution")
+    ci_lower: float = Field(..., description="Lower bound of confidence interval")
+    ci_upper: float = Field(..., description="Upper bound of confidence interval")
     percentile_method: bool = Field(
         ..., description="Whether percentile method was used"
     )
@@ -146,7 +140,9 @@ def compute_bootstrap_ci(
         }
 
     # Generate bootstrap samples
-    samples = bootstrap_resample(data, resamples=resamples, seed=seed, statistic=statistic)
+    samples = bootstrap_resample(
+        data, resamples=resamples, seed=seed, statistic=statistic
+    )
 
     if not samples:
         return {

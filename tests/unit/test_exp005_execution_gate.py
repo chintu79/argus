@@ -35,6 +35,8 @@ from agent_eval.experiment.exp005_runner import (
     verify_snapshot_manifest,
 )
 from agent_eval.experiment.preflight_gate import (
+    APPROVED_EXECUTION_TREE_HASH,
+    EXECUTION_BASELINE_COMMIT,
     FROZEN_PREREGISTRATION_HASH,
     PROTOCOL_COMMIT,
     REGISTERED_BASELINE_REVISION,
@@ -116,10 +118,18 @@ def test_altered_preregistration_hash_blocks_execution(valid_arm_a_config: dict)
 
 
 def test_revision_lineage_success_at_protocol_commit(gate: EXP005ExecutionGate):
-    """Verify that current repository state (HEAD == protocol_commit) passes lineage check."""
+    """Verify that current repository state (HEAD == execution_commit) passes lineage check."""
     protocol_data = gate.load_and_verify_protocol()
     head = gate.verify_governing_revision(protocol_data)
-    assert head == PROTOCOL_COMMIT
+    assert head == EXECUTION_BASELINE_COMMIT
+
+
+def test_revision_lineage_success_when_at_protocol_commit_directly(gate: EXP005ExecutionGate):
+    """Verify that operating directly at PROTOCOL_COMMIT passes lineage check."""
+    protocol_data = gate.load_and_verify_protocol()
+    with patch("agent_eval.experiment.preflight_gate.get_git_head_commit", return_value=PROTOCOL_COMMIT):
+        head = gate.verify_governing_revision(protocol_data)
+        assert head == PROTOCOL_COMMIT
 
 
 def test_missing_baseline_commit_blocks_execution(gate: EXP005ExecutionGate):
@@ -755,5 +765,174 @@ def test_runner_execute_live_without_fixture_strictly_forbidden():
     with pytest.raises(RuntimeError) as exc:
         runner.execute(require_git_committed=True, fixture_entrypoint=None)
     assert "Confirmatory execution is disabled in preflight verification mode" in str(exc.value)
+
+
+# ── Phase 28F: Adversarial Lineage Integration Tests ───────────────────
+
+
+def test_adversarial_lineage_1_approved_execution_baseline_passes(gate: EXP005ExecutionGate):
+    """Test 1: The exact approved execution baseline passes lineage verification."""
+    protocol_data = gate.load_and_verify_protocol()
+    head = gate.verify_governing_revision(protocol_data)
+    assert head == EXECUTION_BASELINE_COMMIT
+
+
+def test_adversarial_lineage_2_protocol_parent_recognized(gate: EXP005ExecutionGate):
+    """Test 2: The original protocol revision is correctly recognized as the protocol parent."""
+    protocol_data = gate.load_and_verify_protocol()
+    with patch("agent_eval.experiment.preflight_gate.get_git_head_commit", return_value=PROTOCOL_COMMIT):
+        head = gate.verify_governing_revision(protocol_data)
+        assert head == PROTOCOL_COMMIT
+
+
+def test_adversarial_lineage_3_arbitrary_descendant_commit_fails(gate: EXP005ExecutionGate):
+    """Test 3: An arbitrary descendant commit beyond execution baseline fails."""
+    protocol_data = gate.load_and_verify_protocol()
+    fake_descendant = "4444444444444444444444444444444444444444"
+    def mock_ancestor(anc, desc, repo="."):
+        if anc == REGISTERED_BASELINE_REVISION and desc == PROTOCOL_COMMIT:
+            return True
+        if anc == PROTOCOL_COMMIT and desc in (EXECUTION_BASELINE_COMMIT, fake_descendant):
+            return True
+        return bool(anc == EXECUTION_BASELINE_COMMIT and desc == fake_descendant)
+
+    def side_diff(c1, c2, repo="."):
+        if c1 == REGISTERED_BASELINE_REVISION and c2 == PROTOCOL_COMMIT:
+            return ["configs/experiments/exp005_preregistration.json"]
+        if c1 == PROTOCOL_COMMIT and c2 == EXECUTION_BASELINE_COMMIT:
+            return [
+                "src/agent_eval/agents/llm.py",
+                "src/agent_eval/experiment/exp005_runner.py",
+                "src/agent_eval/experiment/preflight_gate.py",
+                "tests/unit/test_exp005_execution_gate.py",
+            ]
+        return ["src/agent_eval/evil.py"]
+
+    with (
+        patch("agent_eval.experiment.preflight_gate.get_git_head_commit", return_value=fake_descendant),
+        patch("agent_eval.experiment.preflight_gate.is_git_commit_exists", return_value=True),
+        patch("agent_eval.experiment.preflight_gate.is_git_ancestor", side_effect=mock_ancestor),
+        patch("agent_eval.experiment.preflight_gate.get_git_commit_tree", return_value=APPROVED_EXECUTION_TREE_HASH),
+        patch("agent_eval.experiment.preflight_gate.get_changed_files_between", side_effect=side_diff),
+    ):
+        with pytest.raises(GoverningRevisionMismatchError) as exc:
+            gate.verify_governing_revision(protocol_data)
+        assert "Experiment-critical tracked files modified" in str(exc.value) or "not a recognized descendant" in str(exc.value)
+
+
+def test_adversarial_lineage_4_modified_execution_tree_fails(gate: EXP005ExecutionGate):
+    """Test 4: A modified execution-baseline tree hash fails verification."""
+    protocol_data = gate.load_and_verify_protocol()
+    with patch("agent_eval.experiment.preflight_gate.get_git_commit_tree", return_value="0000000000000000000000000000000000000000"):
+        with pytest.raises(GoverningRevisionMismatchError) as exc:
+            gate.verify_governing_revision(protocol_data)
+        assert "Execution commit tree hash mismatch" in str(exc.value)
+
+
+def test_adversarial_lineage_5_extra_source_files_in_exec_commit_fails(gate: EXP005ExecutionGate):
+    """Test 5: Extra unapproved source files between protocol and execution commit fail."""
+    protocol_data = gate.load_and_verify_protocol()
+    def mock_changed(c1, c2, repo="."):
+        if c1 == PROTOCOL_COMMIT and c2 == EXECUTION_BASELINE_COMMIT:
+            return [
+                "src/agent_eval/agents/llm.py",
+                "src/agent_eval/experiment/exp005_runner.py",
+                "src/agent_eval/experiment/preflight_gate.py",
+                "tests/unit/test_exp005_execution_gate.py",
+                "src/agent_eval/unapproved_backdoor.py",
+            ]
+        return []
+
+    with patch("agent_eval.experiment.preflight_gate.get_changed_files_between", side_effect=mock_changed):
+        with pytest.raises(GoverningRevisionMismatchError) as exc:
+            gate.verify_governing_revision(protocol_data)
+        assert "Unapproved file modifications" in str(exc.value)
+
+
+def test_adversarial_lineage_6_modified_protocol_files_fails(gate: EXP005ExecutionGate):
+    """Test 6: Modified preregistration or arm configuration fails."""
+    with patch("agent_eval.experiment.preflight_gate.has_uncommitted_changes", return_value=True):
+        protocol_data = gate.load_and_verify_protocol()
+        with pytest.raises(AlteredPreregistrationError) as exc:
+            gate.verify_governing_revision(protocol_data)
+        assert "has uncommitted modifications" in str(exc.value)
+
+
+def test_adversarial_lineage_7_untracked_runtime_critical_fails(gate: EXP005ExecutionGate):
+    """Test 7: An untracked runtime-critical file fails source integrity."""
+    with (
+        patch("agent_eval.experiment.preflight_gate.get_unstaged_modifications", return_value=[]),
+        patch("agent_eval.experiment.preflight_gate.get_staged_modifications", return_value=[]),
+        patch("agent_eval.experiment.preflight_gate.get_untracked_python_files", return_value=["src/agent_eval/backdoor.py"]),
+    ):
+        with pytest.raises(UntrackedCodeError) as exc:
+            gate.verify_source_integrity()
+        assert "Untracked Python files detected" in str(exc.value)
+
+
+def test_adversarial_lineage_8_post_approval_mutation_fails():
+    """Test 8: Mutation after snapshot verification fails with SnapshotIntegrityError."""
+    with tempfile.TemporaryDirectory() as td:
+        snap_p = prepare_isolated_execution_snapshot(td, commit=EXECUTION_BASELINE_COMMIT, make_read_only=False)
+        (snap_p / "src" / "agent_eval" / "mutated.py").write_text("# mutated\n")
+        with pytest.raises(SnapshotIntegrityError) as exc:
+            verify_snapshot_manifest(snap_p, commit=EXECUTION_BASELINE_COMMIT, repo_root=".")
+        assert "unexpected or extra files" in str(exc.value)
+
+
+def test_adversarial_lineage_9_missing_git_metadata_fails_closed(gate: EXP005ExecutionGate):
+    """Test 9: Missing git metadata fails closed."""
+    protocol_data = gate.load_and_verify_protocol()
+    with patch("agent_eval.experiment.preflight_gate.get_git_head_commit", return_value="UNKNOWN"):
+        with pytest.raises(GoverningRevisionMismatchError) as exc:
+            gate.verify_governing_revision(protocol_data)
+        assert "Git repository metadata unavailable" in str(exc.value)
+
+
+def test_adversarial_lineage_10_approved_snapshot_critical_imports_resolve():
+    """Test 10: Approved snapshot critical imports resolve to execution-baseline tree."""
+    runner = EXP005Runner("configs/experiments/exp005_arm_a.json")
+    with tempfile.TemporaryDirectory() as fixture_td:
+        probe = Path(fixture_td) / "probe.py"
+        probe.write_text(
+            "import agent_eval\n"
+            "import agent_eval.experiment.runner as r\n"
+            "import agent_eval.experiment.exp005_runner as er\n"
+            "import agent_eval.agents.llm as llm\n"
+            "print('AGENT_EVAL_ORIGIN:' + agent_eval.__file__)\n"
+            "print('RUNNER_ORIGIN:' + r.__file__)\n"
+            "print('EXP005_RUNNER_ORIGIN:' + er.__file__)\n"
+            "print('LLM_ORIGIN:' + llm.__file__)\n"
+        )
+        res = runner.execute(require_git_committed=True, fixture_entrypoint=probe)
+        assert res is not None
+        assert res.exit_code == 0
+        assert res.outcome == "PASS"
+        assert res.commit == EXECUTION_BASELINE_COMMIT
+        assert "/home/krishna/Desktop/argus/src" not in res.critical_module_origins["AGENT_EVAL"]
+        assert "/home/krishna/Desktop/argus/src" not in res.critical_module_origins["EXP005_RUNNER"]
+        assert "/home/krishna/Desktop/argus/src" not in res.critical_module_origins["LLM"]
+
+
+def test_adversarial_lineage_11_historical_overwrite_protections_active(gate: EXP005ExecutionGate):
+    """Test 11: Output overwrite protections remain active."""
+    for hist_dir in [
+        "artifacts/experiments/EXP001",
+        "artifacts/experiments/EXP002",
+        "artifacts/experiments/EXP003",
+        "artifacts/experiments/EXP004",
+        "artifacts/experiments/PILOT002",
+    ]:
+        with pytest.raises(HistoricalArtifactOverwriteError):
+            gate.verify_no_historical_overwrite(hist_dir)
+
+
+def test_adversarial_lineage_12_live_run_strictly_disabled():
+    """Test 12: Live confirmatory run remains disabled throughout this phase."""
+    runner = EXP005Runner("configs/experiments/exp005_arm_a.json")
+    with pytest.raises(RuntimeError) as exc:
+        runner.execute(require_git_committed=True, fixture_entrypoint=None)
+    assert "Confirmatory execution is disabled in preflight verification mode" in str(exc.value)
+
 
 

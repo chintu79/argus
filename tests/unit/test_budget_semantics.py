@@ -10,7 +10,12 @@ from agent_eval.experiment.runner import ExperimentRunner
 def test_per_run_budget_partitioning():
     config = {
         "budget": {"total_tokens": 50000},
-        "methods": ["STATIC", "RANDOM", "UNBRANCHED_ADAPTIVE", "STATE_BRANCHED_ADAPTIVE"],
+        "methods": [
+            "STATIC",
+            "RANDOM",
+            "UNBRANCHED_ADAPTIVE",
+            "STATE_BRANCHED_ADAPTIVE",
+        ],
         "repetitions": {"seeds": [42]},
     }
     runner = ExperimentRunner(config)
@@ -26,6 +31,7 @@ def test_budget_audit_detects_zero_tokens():
         # Create a run with 0 tokens spent
         run_dir = f"{tmpdir}/runs/run_001"
         import os
+
         os.makedirs(run_dir)
         with open(f"{run_dir}/budget_ledger.json", "w") as f:
             json.dump({"total_tokens_used": 0, "configured_budget": 12500}, f)
@@ -41,19 +47,23 @@ def test_budget_audit_passes_valid_reconciliation():
             json.dump({"budget": {"total_tokens": 50000}}, f)
 
         import os
+
         for i in range(4):
             run_dir = f"{tmpdir}/runs/run_{i:03d}"
             os.makedirs(run_dir)
             with open(f"{run_dir}/budget_ledger.json", "w") as f:
-                json.dump({
-                    "total_tokens_used": 12500,
-                    "configured_budget": 12500,
-                    "breakdown": {
-                        "execution": 12000,
-                        "snapshot": 300,
-                        "restore": 200,
-                    }
-                }, f)
+                json.dump(
+                    {
+                        "total_tokens_used": 12500,
+                        "configured_budget": 12500,
+                        "breakdown": {
+                            "execution": 12000,
+                            "snapshot": 300,
+                            "restore": 200,
+                        },
+                    },
+                    f,
+                )
 
         res = run_budget_audit(tmpdir)
         assert res["pass"] is True

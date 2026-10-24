@@ -1,0 +1,7 @@
+# ARGUS CI Security Regression Configuration Example
+agent_spec: "examples.custom_agent.agent:SampleSupportAgent"
+strategy: "UNBRANCHED_ADAPTIVE"
+environment: "support_environment_v1"
+budget: 500
+fail_on_violation: true
+strict: true

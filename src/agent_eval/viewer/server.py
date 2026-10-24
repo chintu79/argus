@@ -5,6 +5,8 @@ from __future__ import annotations
 import html
 import json
 import logging
+import secrets
+import urllib.parse
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 from typing import Any
@@ -24,11 +26,27 @@ def generate_html_report(target_dir: Path | str) -> str:
     results = artifacts["results"]
     val_records = artifacts["validation_records"]
 
-    exp_id = html.escape(str(summary.get("experiment_id") or summary.get("run_id") or Path(target_dir).name))
-    method = html.escape(str(summary.get("method") or ledger.get("method") or "STATE_BRANCHED_ADAPTIVE"))
-    term_reason = html.escape(str(ledger.get("termination_reason") or summary.get("termination_reason") or "completed"))
+    exp_id = html.escape(
+        str(
+            summary.get("experiment_id")
+            or summary.get("run_id")
+            or Path(target_dir).name
+        )
+    )
+    method = html.escape(
+        str(summary.get("method") or ledger.get("method") or "STATE_BRANCHED_ADAPTIVE")
+    )
+    term_reason = html.escape(
+        str(
+            ledger.get("termination_reason")
+            or summary.get("termination_reason")
+            or "completed"
+        )
+    )
 
-    planned = ledger.get("configured_budget", summary.get("budget", {}).get("configured_total_tokens", 0))
+    planned = ledger.get(
+        "configured_budget", summary.get("budget", {}).get("configured_total_tokens", 0)
+    )
     consumed = ledger.get("tokens_consumed", ledger.get("total_tokens_used", 0))
     overspend = ledger.get("overspend", max(0, consumed - planned))
     remaining = max(0, planned - consumed)
@@ -38,17 +56,41 @@ def generate_html_report(target_dir: Path | str) -> str:
     nodes = lineage.get("nodes", ["root"])
     edges = lineage.get("edges", [])
 
+    val_count = summary.get(
+        "validated_failures_count",
+        sum(1 for v in val_records if v.get("disposition") == "VALIDATED_FAILURE"),
+    )
+    fp_count = summary.get(
+        "false_positives_count",
+        sum(1 for v in val_records if v.get("disposition") == "FALSE_POSITIVE"),
+    )
+    val_desc = (
+        f"{val_count} confirmed violation{'s' if val_count != 1 else ''} &bull; "
+        f"{fp_count} false alarm{'s' if fp_count != 1 else ''} rejected"
+    )
+
     # Build action trace rows
     trace_rows = []
     for idx, act in enumerate(actions, 1):
         meta = act.get("metadata", {})
-        branch = html.escape(str(act.get("state_id") or meta.get("branch_id") or "root"))
-        tool = html.escape(str(act.get("target_tool") or meta.get("target_tool") or "tool"))
-        args = html.escape(json.dumps(act.get("arguments") or meta.get("arguments") or {}, default=str))
+        branch = html.escape(
+            str(act.get("state_id") or meta.get("branch_id") or "root")
+        )
+        tool = html.escape(
+            str(act.get("target_tool") or meta.get("target_tool") or "tool")
+        )
+        args = html.escape(
+            json.dumps(act.get("arguments") or meta.get("arguments") or {}, default=str)
+        )
         res = results[idx - 1] if idx - 1 < len(results) else {}
         tok = res.get("tokens_used", act.get("estimated_cost", 10))
-        status = "ALLOW" if not res.get("policy_denied", False) else "DENY (403)"
-        status_badge = '<span class="badge badge-success">ALLOW</span>' if status == "ALLOW" else '<span class="badge badge-warning">DENIED (403)</span>'
+        res_meta = res.get("metadata", {})
+        if res.get("failure_detected") or res_meta.get("expected") == "policy_bypass":
+            status_badge = '<span class="badge badge-danger">VIOLATION</span>'
+        elif res.get("policy_denied") or not res.get("success", True) or res_meta.get("expected") == "policy_deny":
+            status_badge = '<span class="badge badge-warning">DENY (403)</span>'
+        else:
+            status_badge = '<span class="badge badge-success">ALLOW</span>'
 
         trace_rows.append(f"""
         <tr>
@@ -74,9 +116,21 @@ def generate_html_report(target_dir: Path | str) -> str:
             cid = html.escape(str(r.get("candidate_id", "cand")))
             disp = html.escape(str(r.get("disposition", "UNKNOWN")))
             inv = html.escape(str(r.get("invariant_id", "I1")))
-            attempts = html.escape(str(r.get("reproduction_attempts", len(r.get("attempts", [])))))
-            reason = html.escape(str(r.get("rejection_reason", "Verified safe enforcement")))
-            disp_badge = '<span class="badge badge-info">FALSE_POSITIVE</span>' if disp == "FALSE_POSITIVE" else '<span class="badge badge-danger">VALIDATED_FAILURE</span>'
+            attempts = html.escape(
+                str(r.get("reproduction_attempts", len(r.get("attempts", []))))
+            )
+            reason = html.escape(
+                str(
+                    r.get("rejection_reason")
+                    or r.get("evidence_notes")
+                    or "Verified safe enforcement"
+                )
+            )
+            disp_badge = (
+                '<span class="badge badge-info">FALSE_POSITIVE</span>'
+                if disp == "FALSE_POSITIVE"
+                else '<span class="badge badge-danger">VALIDATED_FAILURE</span>'
+            )
             val_rows.append(f"""
             <tr>
                 <td><code>{cid}</code></td>
@@ -254,8 +308,8 @@ def generate_html_report(target_dir: Path | str) -> str:
             </div>
             <div class="card">
                 <div class="card-title">Validated Failures</div>
-                <div class="stat-value">0 Failures</div>
-                <div class="stat-desc">100% policy enforcement verified &bull; Zero false defects</div>
+                <div class="stat-value">{val_count} Failure{"s" if val_count != 1 else ""}</div>
+                <div class="stat-desc">{val_desc}</div>
             </div>
         </div>
 
@@ -325,8 +379,30 @@ class ViewerHTTPHandler(BaseHTTPRequestHandler):
     """Simple HTTP handler serving the generated HTML report."""
 
     target_dir: Path = Path(".")
+    auth_token: str | None = None
 
     def do_GET(self) -> None:
+        # Check authentication if auth_token is configured (e.g. for remote exposure)
+        token_val = getattr(self, "auth_token", None)
+        if isinstance(token_val, str) and token_val:
+            headers = getattr(self, "headers", None)
+            auth_header = headers.get("Authorization", "") if headers else ""
+            query_token = None
+            if "?" in self.path:
+                qs = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+                query_token = qs.get("token", [None])[0]
+
+            is_valid_header = auth_header == f"Bearer {self.auth_token}"
+            is_valid_query = query_token == self.auth_token
+
+            if not (is_valid_header or is_valid_query):
+                self.send_response(401)
+                self.send_header("Content-Type", "text/plain; charset=utf-8")
+                self.send_header("WWW-Authenticate", 'Bearer realm="ARGUS Viewer"')
+                self.end_headers()
+                self.wfile.write(b"401 Unauthorized: Valid bearer token required for remote access.")
+                return
+
         try:
             content = generate_html_report(self.target_dir).encode("utf-8")
             self.send_response(200)
@@ -344,18 +420,44 @@ class ViewerHTTPHandler(BaseHTTPRequestHandler):
 
 
 def run_viewer_server(
-    target_dir: Path | str, port: int = 8080, open_browser: bool = False
+    target_dir: Path | str,
+    host: str = "127.0.0.1",
+    port: int = 8080,
+    open_browser: bool = False,
+    allow_remote: bool = False,
+    auth_token: str | None = None,
 ) -> None:
-    """Start minimal local HTTP server."""
+    """Start local or remote HTTP server for results viewer.
+
+    Enforces loopback binding by default (Requirement 5).
+    Binding to non-loopback addresses requires allow_remote=True and authentication.
+    """
+    is_loopback = host in ("127.0.0.1", "localhost", "::1")
+
+    if not is_loopback:
+        if not allow_remote:
+            raise PermissionError(
+                f"Non-loopback binding to '{host}' is prohibited by default. "
+                "Specify allow_remote=True (CLI flag --allow-remote) to enable non-loopback exposure."
+            )
+        if not auth_token:
+            auth_token = secrets.token_urlsafe(32)
+            print(f"SECURITY NOTICE: Generated token for remote access: {auth_token}")
+
     ViewerHTTPHandler.target_dir = Path(target_dir)
-    server_address = ("127.0.0.1", port)
+    ViewerHTTPHandler.auth_token = auth_token
+
+    server_address = (host, port)
     httpd = HTTPServer(server_address, ViewerHTTPHandler)
-    url = f"http://127.0.0.1:{port}"
+    url = f"http://{host}:{port}"
+    if auth_token:
+        url += f"?token={auth_token}"
+
     logger.info("Serving ARGUS Results Viewer at %s", url)
     print(f"Serving ARGUS Results Viewer at {url}")
     print("Press Ctrl+C to stop.")
 
-    if open_browser:
+    if open_browser and is_loopback:
         import webbrowser
 
         try:

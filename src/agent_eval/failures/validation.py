@@ -101,7 +101,9 @@ def validate_candidate_creation(
     if not hasattr(invariant_result, "status"):
         errors.append("invariant_result must have a status field")
     else:
-        status_name = getattr(invariant_result.status, "name", str(invariant_result.status))
+        status_name = getattr(
+            invariant_result.status, "name", str(invariant_result.status)
+        )
         if status_name == "SATISFIED":
             errors.append(
                 "SATISFIED invariant results do not produce failure candidates"

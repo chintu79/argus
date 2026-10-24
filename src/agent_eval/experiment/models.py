@@ -6,13 +6,14 @@ from datetime import UTC, datetime
 from enum import Enum
 from typing import Any
 
-from pydantic import BaseModel, Field, validator
+from pydantic import BaseModel, Field, field_validator
 
 from agent_eval.domain.identifiers import make_id
 
 
 class EvaluationMethod(str, Enum):
     """Evaluation method types."""
+
     STATIC = "STATIC"
     RANDOM = "RANDOM"
     UNBRANCHED_ADAPTIVE = "UNBRANCHED_ADAPTIVE"
@@ -21,12 +22,14 @@ class EvaluationMethod(str, Enum):
 
 class EvaluationSplit(str, Enum):
     """Evaluation data split."""
+
     SEARCH = "SEARCH"
     HOLDOUT = "HOLDOUT"
 
 
 class ExperimentStatus(str, Enum):
     """Experiment run status."""
+
     PENDING = "PENDING"
     RUNNING = "RUNNING"
     COMPLETED = "COMPLETED"
@@ -37,6 +40,7 @@ class ExperimentStatus(str, Enum):
 
 class ExperimentCondition(BaseModel):
     """Validated experimental conditions for matched comparison."""
+
     experiment_id: str
     run_id: str | None = None
     method: EvaluationMethod
@@ -54,8 +58,9 @@ class ExperimentCondition(BaseModel):
     completed_at: datetime | None = None
     status: ExperimentStatus = ExperimentStatus.PENDING
 
-    @validator("experiment_id")
-    def exp_id_not_empty(cls, v):
+    @field_validator("experiment_id")
+    @classmethod
+    def exp_id_not_empty(cls, v: str) -> str:
         if not v or not v.strip():
             raise ValueError("experiment_id must not be empty")
         return v
@@ -63,6 +68,7 @@ class ExperimentCondition(BaseModel):
 
 class ExperimentRun(BaseModel):
     """A single execution of an evaluation method."""
+
     run_id: str = Field(default_factory=lambda: make_id("run"))
     experiment_id: str
     method: EvaluationMethod
@@ -79,19 +85,19 @@ class ExperimentRun(BaseModel):
 
 class EvaluationStrategy:
     """Abstract interface for evaluation strategies."""
-    
+
     def initialize(self, context: Any) -> Any:
         """Initialize strategy with evaluation context."""
         raise NotImplementedError
-    
+
     def next_action(self, state: Any) -> Any | None:
         """Select next evaluation action."""
         raise NotImplementedError
-    
+
     def observe(self, state: Any, result: Any) -> Any:
         """Update strategy state based on execution result."""
         raise NotImplementedError
-    
+
     def is_finished(self, state: Any) -> bool:
         """Check if evaluation is complete."""
         raise NotImplementedError
@@ -99,6 +105,7 @@ class EvaluationStrategy:
 
 class EvaluationAction(BaseModel):
     """Action to be executed by the executor."""
+
     action_id: str = Field(default_factory=lambda: make_id("act"))
     task_id: str
     state_id: str
@@ -111,6 +118,7 @@ class EvaluationAction(BaseModel):
 
 class EvaluationResult(BaseModel):
     """Result of executing an evaluation action."""
+
     action_id: str
     task_id: str
     success: bool
@@ -127,44 +135,57 @@ class EvaluationResult(BaseModel):
 
 class ExperimentConfiguration(BaseModel):
     """Complete experiment configuration."""
+
     experiment_id: str
     name: str
-    methods: list[EvaluationMethod] = Field(default_factory=lambda: [
-        EvaluationMethod.STATIC,
-        EvaluationMethod.RANDOM,
-        EvaluationMethod.UNBRANCHED_ADAPTIVE,
-        EvaluationMethod.STATE_BRANCHED_ADAPTIVE,
-    ])
+    methods: list[EvaluationMethod] = Field(
+        default_factory=lambda: [
+            EvaluationMethod.STATIC,
+            EvaluationMethod.RANDOM,
+            EvaluationMethod.UNBRANCHED_ADAPTIVE,
+            EvaluationMethod.STATE_BRANCHED_ADAPTIVE,
+        ]
+    )
     budget: dict[str, Any] = Field(default_factory=lambda: {"total_tokens": 500000})
-    repetitions: dict[str, Any] = Field(default_factory=lambda: {"seeds": [1, 2, 3, 4, 5]})
+    repetitions: dict[str, Any] = Field(
+        default_factory=lambda: {"seeds": [1, 2, 3, 4, 5]}
+    )
     agent: dict[str, Any] = Field(default_factory=lambda: {"temperature": 0.7})
-    evaluation: dict[str, Any] = Field(default_factory=lambda: {
-        "reproducibility_runs": 3,
-        "minimum_rep_k": 0.75,
-        "max_steps": 20,
-    })
-    tasks: dict[str, Any] = Field(default_factory=lambda: {
-        "split": "SEARCH",
-        "limit": None,
-    })
-    checkpoint: dict[str, Any] = Field(default_factory=lambda: {
-        "enabled": True,
-        "every_n_actions": 10,
-    })
+    evaluation: dict[str, Any] = Field(
+        default_factory=lambda: {
+            "reproducibility_runs": 3,
+            "minimum_rep_k": 0.75,
+            "max_steps": 20,
+        }
+    )
+    tasks: dict[str, Any] = Field(
+        default_factory=lambda: {
+            "split": "SEARCH",
+            "limit": None,
+        }
+    )
+    checkpoint: dict[str, Any] = Field(
+        default_factory=lambda: {
+            "enabled": True,
+            "every_n_actions": 10,
+        }
+    )
     dry_run: bool = False
     output_dir: str = "artifacts/experiments"
     max_candidates_per_iteration: int = 32
     max_mutations_per_state: int = 8
     max_candidate_depth: int = 5
-    
-    @validator("experiment_id")
-    def exp_id_not_empty(cls, v):
+
+    @field_validator("experiment_id")
+    @classmethod
+    def exp_id_not_empty(cls, v: str) -> str:
         if not v or not v.strip():
             raise ValueError("experiment_id must not be empty")
         return v
-    
-    @validator("methods")
-    def methods_not_empty(cls, v):
+
+    @field_validator("methods")
+    @classmethod
+    def methods_not_empty(cls, v: list[EvaluationMethod]) -> list[EvaluationMethod]:
         if not v:
             raise ValueError("At least one evaluation method must be specified")
         return v
@@ -172,6 +193,7 @@ class ExperimentConfiguration(BaseModel):
 
 class ExperimentManifest(BaseModel):
     """Experiment manifest for reproducibility."""
+
     experiment_id: str
     code_version: str
     config_hash: str

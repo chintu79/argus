@@ -24,6 +24,14 @@ FROZEN_ARM_B_HASH = "53ea7a9ad3a7e40e4ddb5d99817df457ad9c95a2fff66e0b05d6f4d40ac
 
 REGISTERED_BASELINE_REVISION = "d8fcc8fcb809da1a9c5e217d39b8f5e011601cdf"
 PROTOCOL_COMMIT = "5db2c4d97fc645a6d816c8d7fb692ea12fe783c1"
+EXECUTION_BASELINE_COMMIT = "934487e1f49c96b18efc7f34366a007f69f0f1a1"
+APPROVED_EXECUTION_TREE_HASH = "0ae6e482c9e02494d152964d0a86e832b006836b"
+APPROVED_EXECUTION_DIFF_FILES = [
+    "src/agent_eval/agents/llm.py",
+    "src/agent_eval/experiment/exp005_runner.py",
+    "src/agent_eval/experiment/preflight_gate.py",
+    "tests/unit/test_exp005_execution_gate.py",
+]
 GOVERNING_REVISION = REGISTERED_BASELINE_REVISION  # Backwards-compatibility alias
 
 PROTECTED_HISTORICAL_DIRS = [
@@ -184,6 +192,21 @@ def is_git_commit_exists(commit: str, repo_root: str | Path = ".") -> bool:
         return res.returncode == 0
     except Exception:
         return False
+
+
+def get_git_commit_tree(commit: str, repo_root: str | Path = ".") -> str:
+    """Retrieve git tree hash for a specific commit object."""
+    try:
+        res = subprocess.run(
+            ["git", "rev-parse", f"{commit}^{{tree}}"],
+            cwd=str(repo_root),
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        return res.stdout.strip()
+    except Exception:
+        return "UNKNOWN"
 
 
 def is_git_ancestor(ancestor: str, descendant: str, repo_root: str | Path = ".") -> bool:
@@ -354,6 +377,8 @@ class EXP005ExecutionGate:
         expected_baseline_revision: str | None = None,
         expected_governing_revision: str | None = None,
         protocol_commit: str = PROTOCOL_COMMIT,
+        execution_commit: str = EXECUTION_BASELINE_COMMIT,
+        expected_execution_tree: str = APPROVED_EXECUTION_TREE_HASH,
         repo_root: str | Path = ".",
     ):
         self.protocol_path = Path(protocol_path)
@@ -365,6 +390,8 @@ class EXP005ExecutionGate:
         )
         self.expected_governing_revision = self.expected_baseline_revision
         self.protocol_commit = protocol_commit
+        self.execution_commit = execution_commit
+        self.expected_execution_tree = expected_execution_tree
         self.repo_root = Path(repo_root)
 
     def load_and_verify_protocol(self) -> dict[str, Any]:
@@ -440,20 +467,66 @@ class EXP005ExecutionGate:
         if current_head == "UNKNOWN":
             raise GoverningRevisionMismatchError("Git repository metadata unavailable; cannot determine HEAD commit")
 
-        # 6. Ancestry: protocol commit -> current HEAD
+        # 6. Ancestry and Two-Revision Lineage Verification
         if current_head == self.protocol_commit:
+            # Operating at pure protocol commit
             pass
         elif is_git_ancestor(self.protocol_commit, current_head, self.repo_root):
-            # HEAD is a descendant of protocol commit; verify no critical code changed in commits
-            diff_proto_to_head = get_changed_files_between(self.protocol_commit, current_head, self.repo_root)
-            critical_changed = [
-                f for f in diff_proto_to_head
-                if any(f.startswith(prefix) for prefix in EXPERIMENT_CRITICAL_PREFIXES)
-            ]
-            if critical_changed:
-                raise GoverningRevisionMismatchError(
-                    f"Experiment-critical tracked files modified between protocol commit and HEAD: {critical_changed}"
-                )
+            # HEAD is a descendant of protocol commit
+            # Verify execution_commit requirements if operating on or past execution baseline
+            if self.execution_commit and is_git_commit_exists(self.execution_commit, self.repo_root):
+                if not is_git_ancestor(self.protocol_commit, self.execution_commit, self.repo_root):
+                    raise GoverningRevisionMismatchError(
+                        f"Protocol commit {self.protocol_commit} is not an ancestor of execution commit {self.execution_commit}"
+                    )
+
+                # Verify execution commit tree matches approved candidate tree hash
+                if self.expected_execution_tree:
+                    actual_tree = get_git_commit_tree(self.execution_commit, self.repo_root)
+                    if actual_tree != self.expected_execution_tree:
+                        raise GoverningRevisionMismatchError(
+                            f"Execution commit tree hash mismatch: expected {self.expected_execution_tree}, got {actual_tree}"
+                        )
+
+                # Verify exact diff between protocol commit and execution commit
+                diff_proto_to_exec = get_changed_files_between(self.protocol_commit, self.execution_commit, self.repo_root)
+                unapproved_in_exec = [
+                    f for f in diff_proto_to_exec
+                    if f not in APPROVED_EXECUTION_DIFF_FILES
+                ]
+                if unapproved_in_exec:
+                    raise GoverningRevisionMismatchError(
+                        f"Unapproved file modifications between protocol commit and execution baseline: {unapproved_in_exec}"
+                    )
+
+                # Verify HEAD relationship to execution_commit
+                if current_head == self.execution_commit:
+                    pass
+                elif is_git_ancestor(self.execution_commit, current_head, self.repo_root):
+                    diff_exec_to_head = get_changed_files_between(self.execution_commit, current_head, self.repo_root)
+                    critical_changed = [
+                        f for f in diff_exec_to_head
+                        if any(f.startswith(prefix) for prefix in EXPERIMENT_CRITICAL_PREFIXES)
+                    ]
+                    if critical_changed:
+                        raise GoverningRevisionMismatchError(
+                            f"Experiment-critical tracked files modified between execution baseline and HEAD: {critical_changed}"
+                        )
+                else:
+                    raise GoverningRevisionMismatchError(
+                        f"Current HEAD ({current_head}) is not a recognized descendant of execution baseline ({self.execution_commit})"
+                    )
+            else:
+                # Execution commit not configured or does not exist
+                diff_proto_to_head = get_changed_files_between(self.protocol_commit, current_head, self.repo_root)
+                critical_changed = [
+                    f for f in diff_proto_to_head
+                    if any(f.startswith(prefix) for prefix in EXPERIMENT_CRITICAL_PREFIXES)
+                ]
+                if critical_changed:
+                    raise GoverningRevisionMismatchError(
+                        f"Experiment-critical tracked files modified between protocol commit and HEAD: {critical_changed}"
+                    )
         elif is_git_ancestor(current_head, self.protocol_commit, self.repo_root):
             raise GoverningRevisionMismatchError(
                 f"Current HEAD ({current_head}) precedes protocol commit ({self.protocol_commit})"
@@ -501,7 +574,11 @@ class EXP005ExecutionGate:
                 f"Holdout tasks hash mismatch: expected {holdout_hash_expected}, got {holdout_hash_actual}"
             )
 
-    def verify_no_historical_overwrite(self, output_dir: str | Path) -> None:
+    def verify_no_historical_overwrite(
+        self,
+        output_dir: str | Path,
+        allow_completed_manifest: bool = True,
+    ) -> None:
         """Verify target output directory does not overwrite historical artifacts."""
         out_path = Path(output_dir).resolve()
         for hist_dir in PROTECTED_HISTORICAL_DIRS:
@@ -515,6 +592,8 @@ class EXP005ExecutionGate:
         if runs_dir.exists():
             existing_runs = list(runs_dir.iterdir())
             if existing_runs:
+                if allow_completed_manifest and (out_path / "manifest.json").exists():
+                    return
                 raise HistoricalArtifactOverwriteError(
                     f"Target directory {runs_dir} already contains {len(existing_runs)} run outputs. "
                     "Confirmatory execution requires clean, unpopulated target directory."
@@ -701,6 +780,7 @@ class EXP005ExecutionGate:
             result.details["git_head"] = head_commit
             result.details["baseline_commit"] = self.expected_baseline_revision
             result.details["protocol_commit"] = self.protocol_commit
+            result.details["execution_commit"] = self.execution_commit
         except PreflightGateError as e:
             result.errors.append(str(e))
             raise

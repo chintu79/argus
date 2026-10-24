@@ -60,7 +60,9 @@ def run_visual_audit(analysis_dir: str) -> dict[str, Any]:
     if os.path.isdir(figures_dir):
         present_files = os.listdir(figures_dir)
         for fig_id in REQUIRED_FIGURE_IDS:
-            matches = [f for f in present_files if f.startswith(fig_id) and f.endswith(".png")]
+            matches = [
+                f for f in present_files if f.startswith(fig_id) and f.endswith(".png")
+            ]
             if matches:
                 found_figures.append(fig_id)
                 fig_path = os.path.join(figures_dir, matches[0])
@@ -75,7 +77,9 @@ def run_visual_audit(analysis_dir: str) -> dict[str, Any]:
     else:
         missing_figures = list(REQUIRED_FIGURE_IDS)
 
-    is_pass = len(corrupted_figures) == 0 and len(found_figures) == len(REQUIRED_FIGURE_IDS)
+    is_pass = len(corrupted_figures) == 0 and len(found_figures) == len(
+        REQUIRED_FIGURE_IDS
+    )
 
     return {
         "pass": is_pass,

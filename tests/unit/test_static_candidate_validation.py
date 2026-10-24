@@ -32,6 +32,7 @@ def test_candidate_replay_classifies_false_positive():
 
 def test_candidate_replay_full_file():
     import os
+
     replayer = FailureCandidateReplayer()
     csv_path = "artifacts/experiments/EXP001_legacy/failure_candidates.csv"
     if not os.path.exists(csv_path):
@@ -40,4 +41,6 @@ def test_candidate_replay_full_file():
     with tempfile.NamedTemporaryFile(suffix=".json") as tmp:
         records = replayer.replay_candidate_file(csv_path, output_json_path=tmp.name)
         assert len(records) == 10
-        assert all(r.disposition == CandidateDisposition.FALSE_POSITIVE for r in records)
+        assert all(
+            r.disposition == CandidateDisposition.FALSE_POSITIVE for r in records
+        )

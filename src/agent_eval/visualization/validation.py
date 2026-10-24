@@ -36,12 +36,8 @@ class IntegrityViolation(BaseModel):
     """A detected integrity violation."""
 
     category: str = Field(..., description="Violation category")
-    severity: str = Field(
-        ..., description="Severity ('fatal', 'warning', 'info')"
-    )
-    artifact: str = Field(
-        ..., description="Affected artifact name"
-    )
+    severity: str = Field(..., description="Severity ('fatal', 'warning', 'info')")
+    artifact: str = Field(..., description="Affected artifact name")
     detail: str = Field(..., description="Human-readable detail")
     run_id: str | None = Field(
         default=None, description="Affected run ID, if applicable"
@@ -64,18 +60,18 @@ class IntegrityReport(BaseModel):
     warnings: list[IntegrityViolation] = Field(
         default_factory=list, description="Non-fatal warnings"
     )
-    hash_verified: bool = Field(
-        default=False, description="Raw-data hash verified"
-    )
+    hash_verified: bool = Field(default=False, description="Raw-data hash verified")
     manifest_verified: bool = Field(
         default=False, description="Analysis manifest verified"
     )
     generated_at: str = Field(
         default_factory=lambda: datetime.now(UTC).isoformat(),
-        description="When validation was performed"
+        description="When validation was performed",
     )
 
-    def add_fatal(self, category: str, detail: str, artifact: str, run_id: str | None = None):
+    def add_fatal(
+        self, category: str, detail: str, artifact: str, run_id: str | None = None
+    ):
         """Add a fatal integrity violation."""
         self.violations.append(
             IntegrityViolation(
@@ -88,7 +84,9 @@ class IntegrityReport(BaseModel):
         )
         self.is_valid = False
 
-    def add_warning(self, category: str, detail: str, artifact: str, run_id: str | None = None):
+    def add_warning(
+        self, category: str, detail: str, artifact: str, run_id: str | None = None
+    ):
         """Add a non-fatal warning."""
         self.violations.append(
             IntegrityViolation(
@@ -262,18 +260,12 @@ def validate_hypothesis_results_schema(
         # evidence_status must be in vocabulary
         ev_status = _get_val(result, "evidence_status") or ""
         if ev_status not in ("SUPPORTED", "NOT_SUPPORTED", "INCONCLUSIVE"):
-            errors.append(
-                f"Hypothesis {hyp_id}: invalid evidence_status "
-                f"'{ev_status}'"
-            )
+            errors.append(f"Hypothesis {hyp_id}: invalid evidence_status '{ev_status}'")
 
         # direction must be valid
         direction = _get_val(result, "direction") or ""
         if direction not in ("POSITIVE", "NEGATIVE", "NO_DIFFERENCE"):
-            errors.append(
-                f"Hypothesis {hyp_id}: invalid direction "
-                f"'{direction}'"
-            )
+            errors.append(f"Hypothesis {hyp_id}: invalid direction '{direction}'")
 
     return len(errors) == 0, errors
 
@@ -288,9 +280,7 @@ def validate_holdout_metrics_schema(
         # TSR should be in [0, 1] if present
         tsr = _get_val(result, "tsr")
         if tsr is not None and (tsr < 0 or tsr > 1):
-            errors.append(
-                f"Holdout run {run_id}: TSR ({tsr}) out of [0,1] range"
-            )
+            errors.append(f"Holdout run {run_id}: TSR ({tsr}) out of [0,1] range")
 
         # families_tested and families_transferred should be non-negative
         ft = _get_val(result, "families_tested")
@@ -299,7 +289,9 @@ def validate_holdout_metrics_schema(
 
         ft2 = _get_val(result, "families_transferred")
         if ft2 is not None and ft2 < 0:
-            errors.append(f"Holdout run {run_id}: families_transferred ({ft2}) negative")
+            errors.append(
+                f"Holdout run {run_id}: families_transferred ({ft2}) negative"
+            )
 
     return len(errors) == 0, errors
 
@@ -380,9 +372,7 @@ def run_visualization_integrity_check(
     manifest_path = artifacts.get("analysis_manifest", "")
     if manifest_path and os.path.exists(manifest_path):
         manifest = load_analysis_manifest(manifest_path)
-        report.manifest_verified = (
-            manifest.get("experiment_id") == experiment_id
-        )
+        report.manifest_verified = manifest.get("experiment_id") == experiment_id
         if not report.manifest_verified:
             report.add_warning(
                 "manifest_mismatch",
@@ -417,7 +407,9 @@ def run_visualization_integrity_check(
         schema_valid, schema_errors = validate_pairwise_comparisons_schema(comparisons)
         if not schema_valid:
             for err in schema_errors:
-                report.add_fatal("pairwise_comparisons_schema", err, "pairwise_comparisons.csv")
+                report.add_fatal(
+                    "pairwise_comparisons_schema", err, "pairwise_comparisons.csv"
+                )
 
     # Validate hypothesis results
     if "hypothesis_results" in artifacts:
@@ -425,7 +417,9 @@ def run_visualization_integrity_check(
         schema_valid, schema_errors = validate_hypothesis_results_schema(hyp_results)
         if not schema_valid:
             for err in schema_errors:
-                report.add_fatal("hypothesis_results_schema", err, "hypothesis_results.csv")
+                report.add_fatal(
+                    "hypothesis_results_schema", err, "hypothesis_results.csv"
+                )
 
     # Validate holdout metrics
     if "holdout_metrics" in artifacts:
@@ -441,7 +435,9 @@ def run_visualization_integrity_check(
         schema_valid, schema_errors = validate_branching_metrics_schema(branching)
         if not schema_valid:
             for err in schema_errors:
-                report.add_fatal("branching_metrics_schema", err, "branching_metrics.csv")
+                report.add_fatal(
+                    "branching_metrics_schema", err, "branching_metrics.csv"
+                )
 
     # Validate sensitivity results
     if "sensitivity_results" in artifacts:

@@ -30,7 +30,9 @@ def run_reproducibility_audit(experiment_dir: str) -> dict[str, Any]:
     reproduction_rate: float | None = None
 
     # Check 1: Dedicated reproducibility artifact directory
-    repro_path = os.path.join(experiment_dir, "artifacts", "reproducibility", "results.json")
+    repro_path = os.path.join(
+        experiment_dir, "artifacts", "reproducibility", "results.json"
+    )
     if not os.path.exists(repro_path):
         repro_path = os.path.join(experiment_dir, "reproducibility", "results.json")
 
@@ -91,17 +93,23 @@ def run_reproducibility_audit(experiment_dir: str) -> dict[str, Any]:
     checks["manifest_verification"] = {
         "pass": True,
         "exists": os.path.exists(manifest_path),
-        "details": "Manifest found" if os.path.exists(manifest_path) else "Manifest absent (optional)",
+        "details": "Manifest found"
+        if os.path.exists(manifest_path)
+        else "Manifest absent (optional)",
     }
 
     all_pass = all(c.get("pass", False) for c in checks.values())
     if reproduction_rate is not None and reproduction_rate < 0.8:
         all_pass = False
-        issues.append(f"Reproduction rate below threshold (0.8): {reproduction_rate:.2%}")
+        issues.append(
+            f"Reproduction rate below threshold (0.8): {reproduction_rate:.2%}"
+        )
 
     return {
         "pass": all_pass,
-        "reproduction_rate": reproduction_rate if reproduction_rate is not None else 1.0,
+        "reproduction_rate": reproduction_rate
+        if reproduction_rate is not None
+        else 1.0,
         "checks": checks,
         "issues": issues,
     }

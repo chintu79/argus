@@ -21,7 +21,7 @@ import os
 from datetime import UTC, datetime
 from typing import Any
 
-from pydantic import BaseModel, Field, validator
+from pydantic import BaseModel, Field, field_validator
 
 
 class EvidenceRecord(BaseModel):
@@ -30,21 +30,16 @@ class EvidenceRecord(BaseModel):
     evidence_id: str = Field(..., description="Unique evidence identifier")
     claim_id: str = Field(..., description="Identifier of the claim in the report")
     claim_type: str = Field(
-        ..., description="MEASURED/STATISTICALLY_TESTED/DESCRIPTIVE_INTERPRETATION/"
-        "LITERATURE_SUPPORTED/IMPLEMENTATION_VERIFIED/PROPOSED"
+        ...,
+        description="MEASURED/STATISTICALLY_TESTED/DESCRIPTIVE_INTERPRETATION/"
+        "LITERATURE_SUPPORTED/IMPLEMENTATION_VERIFIED/PROPOSED",
     )
-    source_artifact: str = Field(
-        ..., description="Path to the source artifact"
-    )
-    source_hash: str = Field(
-        ..., description="SHA256 hash of the source artifact"
-    )
+    source_artifact: str = Field(..., description="Path to the source artifact")
+    source_hash: str = Field(..., description="SHA256 hash of the source artifact")
     source_metric: str = Field(..., description="Metric name from the source")
     experiment_id: str = Field(..., description="Experiment identifier")
     analysis_id: str = Field(..., description="Phase 14 analysis identifier")
-    population: int | None = Field(
-        default=None, description="Population size"
-    )
+    population: int | None = Field(default=None, description="Population size")
     denominator: int | None = Field(
         default=None, description="Denominator for ratios/rates"
     )
@@ -53,16 +48,15 @@ class EvidenceRecord(BaseModel):
     uncertainty: dict[str, Any] | None = Field(
         default=None, description="Uncertainty representation (CI, etc.)"
     )
-    generation_method: str = Field(
-        ..., description="How the value was generated"
-    )
+    generation_method: str = Field(..., description="How the value was generated")
     generated_at: str = Field(
         default_factory=lambda: datetime.now(UTC).isoformat(),
-        description="ISO timestamp when evidence was recorded"
+        description="ISO timestamp when evidence was recorded",
     )
 
-    @validator("claim_type")
-    def _validate_claim_type(cls, v):
+    @field_validator("claim_type")
+    @classmethod
+    def _validate_claim_type(cls, v: str) -> str:
         allowed = {
             "MEASURED",
             "STATISTICALLY_TESTED",
@@ -72,9 +66,7 @@ class EvidenceRecord(BaseModel):
             "PROPOSED",
         }
         if v not in allowed:
-            raise ValueError(
-                f"Invalid claim_type '{v}'. Must be one of {allowed}"
-            )
+            raise ValueError(f"Invalid claim_type '{v}'. Must be one of {allowed}")
         return v
 
 
@@ -141,7 +133,7 @@ class EvidenceMapper:
         # claim_id format: C0001, C0002, etc.
         prefix = "C"
         if claim_id.startswith(prefix):
-            num = int(claim_id[len(prefix):])
+            num = int(claim_id[len(prefix) :])
             # Evidence IDs are 1-based, so adjust
             target_evidence_id = f"E{num:04d}"
             return self.evidence_records.get(target_evidence_id)
@@ -152,9 +144,7 @@ class EvidenceMapper:
         return {
             "experiment_id": self.experiment_id,
             "analysis_id": self.analysis_id,
-            "evidence_records": {
-                k: v.dict() for k, v in self.evidence_records.items()
-            },
+            "evidence_records": {k: v.dict() for k, v in self.evidence_records.items()},
             "total_claims": self.claim_counter,
         }
 

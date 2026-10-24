@@ -25,7 +25,12 @@ def load_run_artifacts(target_dir: Path | str) -> dict[str, Any]:
     }
 
     # Summary
-    for s_name in ("demo_summary.json", "summary.json", "main_experiment_summary.json", "run.json"):
+    for s_name in (
+        "demo_summary.json",
+        "summary.json",
+        "main_experiment_summary.json",
+        "run.json",
+    ):
         s_file = dir_path / s_name
         if s_file.exists():
             try:
@@ -81,7 +86,11 @@ def load_run_artifacts(target_dir: Path | str) -> dict[str, Any]:
             logger.debug("Failed reading %s: %s", results_file, e)
 
     # Validation records / candidate dispositions
-    for v_name in ("candidate_dispositions.json", "validation_records.json", "reproduction_records.json"):
+    for v_name in (
+        "candidate_dispositions.json",
+        "validation_records.json",
+        "reproduction_records.json",
+    ):
         v_file = dir_path / v_name
         if v_file.exists():
             try:
@@ -110,9 +119,15 @@ def render_terminal_summary(target_dir: Path | str) -> str:
     lines.append("=" * 72)
 
     # Overview
-    exp_id = summary.get("experiment_id") or summary.get("run_id") or Path(target_dir).name
+    exp_id = (
+        summary.get("experiment_id") or summary.get("run_id") or Path(target_dir).name
+    )
     method = summary.get("method") or ledger.get("method") or "STATE_BRANCHED_ADAPTIVE"
-    term_reason = ledger.get("termination_reason") or summary.get("termination_reason") or "completed"
+    term_reason = (
+        ledger.get("termination_reason")
+        or summary.get("termination_reason")
+        or "completed"
+    )
     lines.append(f"  Target Run:         {exp_id}")
     lines.append(f"  Method:             {method}")
     lines.append(f"  Artifact Directory: {artifacts['dir']}")
@@ -122,7 +137,9 @@ def render_terminal_summary(target_dir: Path | str) -> str:
     lines.append("-" * 72)
     lines.append("  BUDGET & COST ACCOUNTING")
     lines.append("-" * 72)
-    planned = ledger.get("configured_budget", summary.get("budget", {}).get("configured_total_tokens", 0))
+    planned = ledger.get(
+        "configured_budget", summary.get("budget", {}).get("configured_total_tokens", 0)
+    )
     consumed = ledger.get("tokens_consumed", ledger.get("total_tokens_used", 0))
     overspend = ledger.get("overspend", max(0, consumed - planned))
     remaining = max(0, planned - consumed)
@@ -144,7 +161,9 @@ def render_terminal_summary(target_dir: Path | str) -> str:
     nodes = tree.get("nodes", ["root"])
     edges = tree.get("edges", [])
     snapshots_dir = Path(target_dir) / "snapshots"
-    snap_count = len(list(snapshots_dir.glob("*.json"))) if snapshots_dir.exists() else 0
+    snap_count = (
+        len(list(snapshots_dir.glob("*.json"))) if snapshots_dir.exists() else 0
+    )
 
     lines.append(f"  Active Branches:    {len(nodes)} {nodes}")
     lines.append(f"  Lineage Edges:      {len(edges)} {edges}")
@@ -158,18 +177,28 @@ def render_terminal_summary(target_dir: Path | str) -> str:
     if not actions:
         lines.append("  (No action records found)")
     else:
-        lines.append(f"  {'Step':<5} {'Branch':<12} {'Tool':<18} {'Tokens':<8} {'Status'}")
-        lines.append(f"  {'-'*4} {'-'*11} {'-'*17} {'-'*7} {'-'*12}")
+        lines.append(
+            f"  {'Step':<5} {'Branch':<12} {'Tool':<18} {'Tokens':<8} {'Status'}"
+        )
+        lines.append(f"  {'-' * 4} {'-' * 11} {'-' * 17} {'-' * 7} {'-' * 12}")
         for idx, act in enumerate(actions[:15], 1):
             meta = act.get("metadata", {})
             branch = act.get("state_id") or meta.get("branch_id") or "root"
             tool = act.get("target_tool") or meta.get("target_tool") or "tool"
             res = results[idx - 1] if idx - 1 < len(results) else {}
+            res_meta = res.get("metadata", {})
+            if res.get("failure_detected") or res_meta.get("expected") == "policy_bypass":
+                status = "VIOLATION"
+            elif res.get("policy_denied") or not res.get("success", True) or res_meta.get("expected") == "policy_deny":
+                status = "DENY (403)"
+            else:
+                status = "ALLOW"
             tok = res.get("tokens_used", act.get("estimated_cost", 10))
-            status = "ALLOW" if not res.get("policy_denied", False) else "DENY (403)"
             lines.append(f"  {idx:<5} {branch:<12} {tool:<18} {tok:<8} {status}")
         if len(actions) > 15:
-            lines.append(f"  ... ({len(actions) - 15} additional execution steps omitted for brevity)")
+            lines.append(
+                f"  ... ({len(actions) - 15} additional execution steps omitted for brevity)"
+            )
 
     # Failure Detection & Replay Validation
     lines.append("-" * 72)
@@ -184,16 +213,26 @@ def render_terminal_summary(target_dir: Path | str) -> str:
         for rec in val_records:
             cid = rec.get("candidate_id", "cand")
             disp = rec.get("disposition", "UNKNOWN")
-            reason = rec.get("rejection_reason", "Verified safe enforcement")
+            reason = (
+                rec.get("rejection_reason")
+                or rec.get("evidence_notes")
+                or "Verified safe enforcement"
+            )
             lines.append(f"  - [{disp}] {cid}: {reason}")
 
     # Research Integrity & Notice
     lines.append("-" * 72)
     lines.append("  RESEARCH INTEGRITY & METHODOLOGICAL NOTICE")
     lines.append("-" * 72)
-    lines.append("  Target Agent:       DeterministicMockAgent (Mock Enterprise Support)")
-    lines.append("  Validation Scope:   Infrastructure, budget ceiling, & state branching isolation.")
-    lines.append("  Notice:             Mock agent testing verifies harness correctness, NOT real")
+    lines.append(
+        "  Target Agent:       DeterministicMockAgent (Mock Enterprise Support)"
+    )
+    lines.append(
+        "  Validation Scope:   Infrastructure, budget ceiling, & state branching isolation."
+    )
+    lines.append(
+        "  Notice:             Mock agent testing verifies harness correctness, NOT real"
+    )
     lines.append("                      LLM security vulnerability rates.")
     lines.append("=" * 72)
 

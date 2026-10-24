@@ -82,7 +82,9 @@ def run_selector_leakage_audit(experiment_dir: str) -> dict[str, Any]:
         result["checks"][check_name] = check_result
         if not check_result.get("pass", False):
             all_pass = False
-            result["issues"].append(f"Failed check: {check_name}: {check_result.get('details', '')}")
+            result["issues"].append(
+                f"Failed check: {check_name}: {check_result.get('details', '')}"
+            )
 
     result["pass"] = all_pass
     result["checks"] = checks
@@ -125,10 +127,12 @@ def _test_outcomes_not_visible(runs_dir: str) -> dict[str, Any]:
 
             if outcome_found:
                 result["pass"] = False
-                result["details"] = (f"Outcomes visible before selection in {run_name}")
+                result["details"] = f"Outcomes visible before selection in {run_name}"
                 break
             else:
-                result["details"] = (f"Outcomes not visible before selection in {run_name}")
+                result["details"] = (
+                    f"Outcomes not visible before selection in {run_name}"
+                )
         except OSError:
             continue
 
@@ -149,24 +153,34 @@ def _test_budget_authoritative(runs_dir: str) -> dict[str, Any]:
         budget_path = os.path.join(run_path, "budget_ledger.json")
 
         if not os.path.exists(budget_path):
-            result["details"] = f"No budget ledger in {run_name}"
-            result["pass"] = False
-            continue
+            alt_run = os.path.join(run_path, "run.json")
+            if os.path.exists(alt_run):
+                budget_path = alt_run
+            else:
+                result["details"] = f"No budget ledger in {run_name}"
+                result["pass"] = False
+                continue
 
         try:
             with open(budget_path) as f:
                 ledger = json.load(f)
 
             # Verify that total tokens used matches the ledger
-            tokens_used = ledger.get("total_tokens_used", 0)
-            result["details"] = (f"Budget ledger tokens: {tokens_used}")
+            tokens_used = ledger.get("tokens_consumed")
+            if tokens_used is None:
+                tokens_used = ledger.get("total_tokens_used", 0)
+            result["details"] = f"Budget ledger tokens: {tokens_used}"
 
             # Check that no individual run exceeds the configured budget
             configured_budget = ledger.get("configured_budget", 0)
-            if configured_budget > 0 and tokens_used > configured_budget:
+            overspend = float(ledger.get("overspend", 0))
+            if overspend > 0 or (
+                configured_budget > 0 and tokens_used > configured_budget
+            ):
                 result["pass"] = False
-                result["details"] = (f"Budget exceeded: used {tokens_used}, "
-                                    f"configured {configured_budget}")
+                result["details"] = (
+                    f"Budget exceeded: used {tokens_used}, configured {configured_budget}"
+                )
         except (OSError, json.JSONDecodeError):
             result["details"] = f"Cannot read budget ledger in {run_name}"
             result["pass"] = False
@@ -192,16 +206,17 @@ def _test_no_holdout_consumption(analysis_dir: str) -> dict[str, Any]:
                 with open(config_path) as f:
                     config = json.load(f)
                 # Check for holdout-related parameters
-                uses_holdout = any(
-                    k.lower().find("holdout") >= 0
-                    for k in config
-                )
+                uses_holdout = any(k.lower().find("holdout") >= 0 for k in config)
 
                 if uses_holdout:
                     result["pass"] = False
-                    result["details"] = "Clustering config contains holdout-related parameters"
+                    result["details"] = (
+                        "Clustering config contains holdout-related parameters"
+                    )
                 else:
-                    result["details"] = "Clustering config has no holdout-related parameters"
+                    result["details"] = (
+                        "Clustering config has no holdout-related parameters"
+                    )
             except (OSError, json.JSONDecodeError):
                 result["details"] = "Cannot read clustering config"
         else:
@@ -214,6 +229,7 @@ def _test_no_holdout_consumption(analysis_dir: str) -> dict[str, Any]:
     if os.path.exists(sens_path):
         try:
             import csv
+
             with open(sens_path) as f:
                 reader = csv.DictReader(f)
                 for row in reader:
@@ -223,7 +239,7 @@ def _test_no_holdout_consumption(analysis_dir: str) -> dict[str, Any]:
         except (OSError, csv.Error):
             pass
 
-    result["details"] = (f"Holdout consumption check: {result['details']}")
+    result["details"] = f"Holdout consumption check: {result['details']}"
     return result
 
 
@@ -246,16 +262,17 @@ def _test_clustering_no_holdout(analysis_dir: str) -> dict[str, Any]:
                 config = json.load(f)
 
             # Check for holdout-related parameters
-            uses_holdout = any(
-                k.lower().find("holdout") >= 0
-                for k in config
-            )
+            uses_holdout = any(k.lower().find("holdout") >= 0 for k in config)
 
             if uses_holdout:
                 result["pass"] = False
-                result["details"] = "Clustering config contains holdout-related parameters"
+                result["details"] = (
+                    "Clustering config contains holdout-related parameters"
+                )
             else:
-                result["details"] = "Clustering config has no holdout-related parameters"
+                result["details"] = (
+                    "Clustering config has no holdout-related parameters"
+                )
         except (OSError, json.JSONDecodeError):
             result["details"] = "Cannot read clustering config"
     else:
@@ -281,7 +298,8 @@ def _test_clustering_no_holdout(analysis_dir: str) -> dict[str, Any]:
 
 
 def _test_explicit_leakage(
-    runs_dir: str, analysis_dir: str,
+    runs_dir: str,
+    analysis_dir: str,
 ) -> dict[str, Any]:
     """Explicit information-flow test for selector leakage."""
     result = {"pass": True, "details": ""}
@@ -298,10 +316,7 @@ def _test_explicit_leakage(
                     selector_config = json.load(f)
 
                 # Check if selector uses holdout information
-                uses_holdout = any(
-                    "holdout" in k.lower()
-                    for k in selector_config
-                )
+                uses_holdout = any("holdout" in k.lower() for k in selector_config)
 
                 if uses_holdout:
                     result["pass"] = False

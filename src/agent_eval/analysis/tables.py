@@ -257,7 +257,14 @@ def write_bootstrap_results_csv(
             }
             rows.append(row)
 
-    fieldnames = ["method", "metric", "mean_bootstrap", "ci_lower", "ci_upper", "ci_width"]
+    fieldnames = [
+        "method",
+        "metric",
+        "mean_bootstrap",
+        "ci_lower",
+        "ci_upper",
+        "ci_width",
+    ]
     with open(output_path, "w", newline="") as f:
         writer = csv.DictWriter(f, fieldnames=fieldnames)
         writer.writeheader()
@@ -334,27 +341,31 @@ def write_results_markdown(
     # Format hypothesis table
     hypothesis_rows = ""
     for hyp in hypothesis_table:
-        hyp_row = f"| {hyp.get('hypothesis_id', '')} | {hyp.get('metric', '')} | {hyp.get('comparison', '')} | {hyp.get('effect_size', ''):.4f if hyp.get('effect_size') else 'N/A'} | {hyp.get('adjusted_p_value', ''):.4f if hyp.get('adjusted_p_value') else 'N/A'} | {hyp.get('confidence_interval', '')} | {hyp.get('status', '')} |"
+        eff = hyp.get("effect_size")
+        eff_str = f"{eff:.4f}" if isinstance(eff, (int, float)) else "N/A"
+        pval = hyp.get("adjusted_p_value")
+        pval_str = f"{pval:.4f}" if isinstance(pval, (int, float)) else "N/A"
+        hyp_row = f"| {hyp.get('hypothesis_id', '')} | {hyp.get('metric', '')} | {hyp.get('comparison', '')} | {eff_str} | {pval_str} | {hyp.get('confidence_interval', '')} | {hyp.get('status', '')} |"
         hypothesis_rows += hyp_row + "\\n"
 
     markdown = f"""# Analysis Results Report
 
 ## Analysis Protocol
 
-- **Experiment**: {analysis_config.get('experiment_id', '')}
-- **Analysis ID**: {analysis_config.get('analysis_id', '')}
-- **Raw Data Hash**: {analysis_config.get('raw_data_hash', '')}
-- **Bootstrap Resamples**: {analysis_config.get('bootstrap_resamples', 10000)}
-- **Bootstrap Seed**: {analysis_config.get('bootstrap_seed', 42)}
-- **Alpha**: {analysis_config.get('alpha', 0.05)}
-- **Confidence Level**: {analysis_config.get('confidence_level', 0.95)}
+- **Experiment**: {analysis_config.get("experiment_id", "")}
+- **Analysis ID**: {analysis_config.get("analysis_id", "")}
+- **Raw Data Hash**: {analysis_config.get("raw_data_hash", "")}
+- **Bootstrap Resamples**: {analysis_config.get("bootstrap_resamples", 10000)}
+- **Bootstrap Seed**: {analysis_config.get("bootstrap_seed", 42)}
+- **Alpha**: {analysis_config.get("alpha", 0.05)}
+- **Confidence Level**: {analysis_config.get("confidence_level", 0.95)}
 
 ## Dataset
 
-- **Completed runs**: {dataset_summary.get('completed_runs', 0)}
-- **Excluded runs**: {dataset_summary.get('excluded_runs', 0)}
-- **Methods**: {', '.join(dataset_summary.get('methods', []))}
-- **Seeds**: {', '.join(dataset_summary.get('seeds', []))}
+- **Completed runs**: {dataset_summary.get("completed_runs", 0)}
+- **Excluded runs**: {dataset_summary.get("excluded_runs", 0)}
+- **Methods**: {", ".join(dataset_summary.get("methods", []))}
+- **Seeds**: {", ".join(str(s) for s in dataset_summary.get("seeds", []))}
 
 ## Metric Coverage
 
@@ -370,11 +381,11 @@ def write_results_markdown(
 
 ## Integrity
 
-- **Raw data immutable**: {integrity.get('raw_data_immutable', 'unknown')}
-- **Analysis deterministic**: {integrity.get('analysis_deterministic', 'unknown')}
-- **Holdout isolation**: {integrity.get('holdout_isolation', 'unknown')}
-- **Budget integrity**: {integrity.get('budget_integrity', 'unknown')}
-- **Seed integrity**: {integrity.get('seed_integrity', 'unknown')}
+- **Raw data immutable**: {integrity.get("raw_data_immutable", "unknown")}
+- **Analysis deterministic**: {integrity.get("analysis_deterministic", "unknown")}
+- **Holdout isolation**: {integrity.get("holdout_isolation", "unknown")}
+- **Budget integrity**: {integrity.get("budget_integrity", "unknown")}
+- **Seed integrity**: {integrity.get("seed_integrity", "unknown")}
 
 {warnings_section}
 

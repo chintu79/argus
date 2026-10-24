@@ -48,7 +48,9 @@ def discover_curve_points(
         if len(tokens_list) == len(validated_list):
             budget_total = max(tokens_list) if tokens_list else 1
             for tokens_spent, validated_count in zip(tokens_list, validated_list):
-                normalized_budget = tokens_spent / budget_total if budget_total > 0 else 0.0
+                normalized_budget = (
+                    tokens_spent / budget_total if budget_total > 0 else 0.0
+                )
                 points.append((normalized_budget, validated_count))
     elif "checkpoints" in curve_data:
         for checkpoint_data in curve_data["checkpoints"]:
@@ -79,7 +81,7 @@ def discover_curve_points(
 def compute_aufdc_for_curve(
     curve_points: list[tuple[float, int]],
     budget_total: int,
-) -> float:
+) -> float | None:
     """Compute AUFDC for a discovery curve.
 
     Uses the trapezoidal rule on the normalized curve points.
