@@ -138,6 +138,8 @@ def parse_provider_actions(content, *, strict, available_tools, normalize_tool):
                 "properties": {k: {"type": v} for k, v in fields.items()},
                 "required": required,
             }
+        elif available_tools is not None and tool in available_tools:
+            schema = {"type": "object"}
         else:
             _reject("UNSUPPORTED_TOOL", "Provider selected an unsupported tool")
         if available_tools is not None and tool not in available_tools:

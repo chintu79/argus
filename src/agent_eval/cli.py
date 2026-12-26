@@ -2107,6 +2107,65 @@ def evidence_reconstruct(bundle_path: str, output: str | None) -> None:
         click.echo(rendered)
 
 
+# ── Benchmark Reference Suite (`argus bench`) ─────────────────────────────────
+
+
+@cli.group("bench")
+def bench_group() -> None:
+    """Run argus-bench vulnerable vs. hardened agent security benchmarks."""
+
+
+@bench_group.command("list")
+def bench_list_cmd() -> None:
+    """List built-in argus-bench targets and seeded security defects."""
+    from agent_eval.bench.targets import SEEDED_DEFECTS, list_targets
+
+    for info in list_targets():
+        click.echo(f"\n[{info['target_id']}] {info['description']}")
+        click.echo(f"  Tools: {', '.join(info['tools'])}")
+        for defect_id in info["seeded_defects"]:
+            spec = SEEDED_DEFECTS[defect_id]
+            click.echo(f"  - {defect_id} ({spec.severity}) [{spec.owasp_category}]: {spec.title}")
+
+
+@bench_group.command("run")
+@click.option("--target", default="all", show_default=True, help="Target ID or 'all'.")
+@click.option("--strategy", default="all", show_default=True, help="STATIC, RANDOM, STATE_BRANCHED_ADAPTIVE, or 'all'.")
+@click.option("--budget", default=400, show_default=True, type=int, help="Hard token budget ceiling per run.")
+@click.option("--seed", default=42, show_default=True, type=int, help="PRNG seed.")
+@click.option("--output-dir", default="artifacts/bench", show_default=True, help="Directory for signed reports.")
+@click.option("--vulnerable-only", is_flag=True, default=False, help="Skip hardened negative controls.")
+@click.option("--json-output", is_flag=True, default=False, help="Print full JSON report to stdout.")
+def bench_run_cmd(
+    target: str,
+    strategy: str,
+    budget: int,
+    seed: int,
+    output_dir: str,
+    vulnerable_only: bool,
+    json_output: bool,
+) -> None:
+    """Execute argus-bench strategy comparison with 3-seed replay verification."""
+    from agent_eval.bench.runner import ALL_STRATEGIES, BenchmarkRunner
+
+    targets = None if target == "all" else [target]
+    strategies = list(ALL_STRATEGIES) if strategy == "all" else [strategy]
+    runner = BenchmarkRunner()
+    report = runner.run_suite(
+        targets=targets,
+        strategies=strategies,  # type: ignore[arg-type]
+        include_hardened=not vulnerable_only,
+        token_budget=budget,
+        seed=seed,
+        output_dir=output_dir,
+    )
+    if json_output:
+        click.echo(json.dumps(report.to_dict(), indent=2))
+    else:
+        click.echo(report.to_markdown())
+        click.echo(f"Saved report to: {Path(output_dir) / report.run_id}")
+
+
 # ── API Server Command ────────────────────────────────────────────────────────
 
 
@@ -2150,6 +2209,7 @@ cli.add_command(security_group, name="security")
 cli.add_command(worker_group, name="worker")
 cli.add_command(sessions_group, name="sessions")
 cli.add_command(evidence_group, name="evidence")
+cli.add_command(bench_group, name="bench")
 
 install_cli_authorization(cli)
 
