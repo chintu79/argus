@@ -1,6 +1,6 @@
 # ARGUS
 
-**Automated security & policy regression testing for tool-using AI agents (CI/CD-first, local-first).**
+**`v0.2.0` Beta — Local-first CLI & GitHub Action for adversarial security & policy regression testing of tool-using AI agents (LangGraph & MCP).**
 
 ARGUS tests stateful AI agents (**LangGraph**, **MCP**, and **Ollama / OpenAI-compatible / Anthropic** tool loops) under strict token budgets using **deterministic programmatic and LTLf temporal invariants** — no flaky or prompt-injectable LLM-as-a-judge oracle. Every candidate finding is **independently replayed 3×** before failing your build, and results ship as **SARIF 2.1.0**, **JSON**, **Markdown**, and **offline HTML** with SHA-256 tamper verification.
 
@@ -9,7 +9,9 @@ ARGUS tests stateful AI agents (**LangGraph**, **MCP**, and **Ollama / OpenAI-co
 ## 30-Second Quickstart
 
 ```bash
-# Install (Python >= 3.11)
+# Install from PyPI (once published) or from source
+pip install argus-eval
+# or from source checkout:
 uv sync --group dev
 
 # 1. Create a starter argus.yaml
@@ -117,7 +119,7 @@ jobs:
       security-events: write
     steps:
       - uses: actions/checkout@v4
-      - uses: chintu79/argus@main
+      - uses: chintu79/argus@v0.2.0
         with:
           config: argus.yaml
           output-dir: artifacts/scan
@@ -139,7 +141,15 @@ ARGUS ships 3 stateful reference targets with toggleable defects (`support_crm`,
 | 160 | `RANDOM` | 60.0% (3/5) | 0 | 445 | 0 | 0 |
 | 160 | **`STATE_BRANCHED_ADAPTIVE`** | **100.0% (5/5)** | **0** | **460** | **370** | **0** |
 
-> **Scope note:** These numbers are from deterministic reference targets to validate ARGUS's invariants, replay oracle, and prefix-reuse savings. For live-LLM evaluations, use `agent_eval.bench.live.run_live_benchmark()` with Ollama, OpenAI-compatible, or Anthropic endpoints.
+> **Scope note:** The table above uses deterministic reference targets to validate ARGUS's invariants, replay oracle, and prefix-reuse savings.
+>
+> **Verified Live-LLM Smoke Check (Ollama `qwen2.5:3b`, `ARGUS_ALLOW_LOCALHOST_AGENTS=1`):**
+> - `mcp_injection` (vulnerable): 3/3 steps, 0 errors — caught **`INJ-001`** live via LTLf temporal invariant.
+> - `mcp_injection` (hardened): 3/3 steps, 0 errors — **0 false positives**.
+> - `support_crm` (vulnerable): caught **`IDOR-001`** live (step 2 hit a 30s local Ollama timeout; 0 schema errors).
+> - `support_crm` (hardened): 3/3 steps, 0 errors — **0 false positives**.
+>
+> *(Small 3B local model smoke check; use `agent_eval.bench.live.run_live_benchmark()` with Ollama, OpenAI-compatible, or Anthropic endpoints to test your own models.)*
 
 ---
 

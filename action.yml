@@ -34,16 +34,18 @@ runs:
       with:
         python-version: "3.12"
 
-    - name: Install ARGUS
+    - name: Install ARGUS into isolated environment
       shell: bash
-      run: uv sync --no-dev
+      run: |
+        uv venv "${{ runner.temp }}/argus-venv" --python 3.12
+        uv pip install --python "${{ runner.temp }}/argus-venv/bin/python" "${{ github.action_path }}"
 
     - name: Run ARGUS security scan
       id: scan
       shell: bash
       run: |
         set +e
-        uv run argus scan --config "${{ inputs.config }}" --output-dir "${{ inputs.output-dir }}"
+        "${{ runner.temp }}/argus-venv/bin/argus" scan --config "${{ inputs.config }}" --output-dir "${{ inputs.output-dir }}"
         SCAN_EXIT=$?
         if [ -f "${{ inputs.output-dir }}/report.md" ]; then
           cat "${{ inputs.output-dir }}/report.md" >> "$GITHUB_STEP_SUMMARY"

@@ -3,7 +3,7 @@ requires = ["setuptools>=68.0", "wheel"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "agent-eval"
+name = "argus-eval"
 version = "0.2.0"
 description = "CI/CD adversarial security & policy regression testing for tool-using AI agents (LangGraph, MCP, LTLf invariants)."
 readme = "README.md"
@@ -38,6 +38,7 @@ dependencies = [
 
 [project.scripts]
 argus = "agent_eval.cli:main"
+argus-eval = "agent_eval.cli:main"
 agent-eval = "agent_eval.cli:main"
 audit = "agent_eval.audit.cli:audit"
 

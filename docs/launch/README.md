@@ -11,7 +11,7 @@
 
 ## 2. External Publishing Checklist (Human-Only Actions)
 
-- [ ] Choose final PyPI distribution name (note: `agent-eval` may be taken on PyPI — consider `argus-agent-eval` or `argus-sec`).
+- [x] Pick final PyPI distribution name: **`argus-eval`** (`argus` was already taken on PyPI; `argus-eval` is verified available!).
 - [ ] Run `uv build` and inspect `dist/`.
 - [ ] Upload to TestPyPI first (`uv publish --publish-url https://test.pypi.org/legacy/`), test `pip install`.
 - [ ] Tag `v0.2.0` on GitHub and publish GitHub Release + `action.yml` to GitHub Marketplace.

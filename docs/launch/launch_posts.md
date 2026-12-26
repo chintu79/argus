@@ -16,9 +16,9 @@
 >
 > Quickstart: `argus scan --init && argus scan` (or `argus bench run --budget 160` to reproduce our tight-budget reference benchmark).
 >
-> Honest scope note: our bundled `argus-bench` numbers (100% vs 20% static recall at budget 160, 0 false positives on hardened controls, 0 overspend) are on deterministic stateful reference targets. Our earlier live-LLM experiment (F6.24 on `openai/gpt-oss-120b` via Groq) is also checked into `docs/` — it passed our validity gate with 100% reachability and 0% FDR, and we honestly reported a null discovery result because the hardened environment blocked leaks by construction.
+> Honest scope note: our bundled `argus-bench` numbers (100% vs 20% static recall at budget 160, 0 false positives on hardened controls, 0 overspend) are on deterministic stateful reference targets. We also ran a live smoke check against local Ollama (`qwen2.5:3b`) where ARGUS caught both **`IDOR-001`** and **`INJ-001`** (LTLf indirect prompt injection) with 0 false positives on hardened controls. Our earlier live-LLM experiment (F6.24 on `openai/gpt-oss-120b` via Groq) is checked into `docs/` — it passed our validity gate with 100% reachability and 0% FDR, and we honestly reported a null discovery result because the hardened environment blocked leaks by construction.
 >
-> Repo: https://github.com/chintu79/argus
+> Install: `pip install argus-eval` | Repo: https://github.com/chintu79/argus
 
 ---
 
