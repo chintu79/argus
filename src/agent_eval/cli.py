@@ -2107,6 +2107,52 @@ def evidence_reconstruct(bundle_path: str, output: str | None) -> None:
         click.echo(rendered)
 
 
+# ── Developer Scan & Replay Commands (`argus scan`, `argus replay`) ───────────
+
+
+@cli.command("scan")
+@click.option("--config", "-c", default="argus.yaml", show_default=True, help="Path to argus.yaml config.")
+@click.option("--init", is_flag=True, default=False, help="Write a starter argus.yaml and exit.")
+@click.option("--overwrite", is_flag=True, default=False, help="Overwrite existing argus.yaml when used with --init.")
+@click.option("--output-dir", default=None, help="Override output directory from config.")
+@click.option("--json-output", is_flag=True, default=False, help="Emit report JSON to stdout.")
+def scan_command(config: str, init: bool, overwrite: bool, output_dir: str | None, json_output: bool) -> None:
+    """Run declarative security scan (`argus.yaml`) with 3x replay and SARIF/HTML/JSON output."""
+    from agent_eval.scan.config import load_scan_config, write_starter_config
+    from agent_eval.scan.runner import ScanRunner
+
+    if init:
+        out = write_starter_config(config, overwrite=overwrite)
+        click.echo(f"Created starter config: {out}")
+        return
+
+    cfg = load_scan_config(config)
+    if output_dir:
+        cfg.output.dir = output_dir
+
+    report = ScanRunner().run(cfg, write_outputs=True)
+    if json_output:
+        click.echo(json.dumps(report.to_dict(), indent=2))
+    else:
+        click.echo(report.to_markdown())
+        click.echo(f"Outputs written to: {cfg.output.dir}")
+
+    if not report.passed:
+        raise click.exceptions.Exit(1)
+
+
+@cli.command("replay")
+@click.argument("report_dir", type=click.Path(exists=True, file_okay=False, dir_okay=True))
+def replay_command(report_dir: str) -> None:
+    """Verify integrity digest and inspect a saved `argus scan` or `argus bench` report offline."""
+    from agent_eval.scan.runner import verify_scan_report_dir
+
+    verdict = verify_scan_report_dir(report_dir)
+    click.echo(json.dumps(verdict, indent=2))
+    if not verdict["valid"]:
+        raise click.exceptions.Exit(1)
+
+
 # ── Benchmark Reference Suite (`argus bench`) ─────────────────────────────────
 
 

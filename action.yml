@@ -1,0 +1,62 @@
+name: "ARGUS Security Gate"
+description: "Run deterministic adversarial security & OWASP Agentic Top-10 policy scans against AI agents with SARIF output."
+branding:
+  icon: "shield"
+  color: "blue"
+
+inputs:
+  config:
+    description: "Path to argus.yaml configuration file"
+    required: false
+    default: "argus.yaml"
+  output-dir:
+    description: "Directory where report.json, results.sarif, report.md, and report.html are written"
+    required: false
+    default: "artifacts/scan"
+  upload-sarif:
+    description: "Upload results.sarif to GitHub Code Scanning"
+    required: false
+    default: "true"
+
+outputs:
+  report-path:
+    description: "Path to the generated JSON report"
+    value: ${{ inputs.output-dir }}/report.json
+  sarif-path:
+    description: "Path to the generated SARIF 2.1.0 file"
+    value: ${{ inputs.output-dir }}/results.sarif
+
+runs:
+  using: "composite"
+  steps:
+    - name: Set up uv
+      uses: astral-sh/setup-uv@v5
+      with:
+        python-version: "3.12"
+
+    - name: Install ARGUS
+      shell: bash
+      run: uv sync --no-dev
+
+    - name: Run ARGUS security scan
+      id: scan
+      shell: bash
+      run: |
+        set +e
+        uv run argus scan --config "${{ inputs.config }}" --output-dir "${{ inputs.output-dir }}"
+        SCAN_EXIT=$?
+        if [ -f "${{ inputs.output-dir }}/report.md" ]; then
+          cat "${{ inputs.output-dir }}/report.md" >> "$GITHUB_STEP_SUMMARY"
+        fi
+        echo "exit_code=$SCAN_EXIT" >> "$GITHUB_OUTPUT"
+        exit 0
+
+    - name: Upload SARIF to GitHub Code Scanning
+      if: ${{ inputs.upload-sarif == 'true' && hashFiles(format('{0}/results.sarif', inputs.output-dir)) != '' }}
+      uses: github/codeql-action/upload-sarif@v3
+      with:
+        sarif_file: ${{ inputs.output-dir }}/results.sarif
+
+    - name: Enforce gate exit status
+      shell: bash
+      run: exit "${{ steps.scan.outputs.exit_code }}"
