@@ -187,7 +187,7 @@ Supports `OLLAMA_CHAT`, `OPENAI_CHAT` (including `OPENAI_COMPATIBLE` alias and G
 
 ARGUS began as a preregistered scientific evaluation framework with strict fail-closed integrity gates:
 - **Latest live-LLM validity study (F6.24):** [`docs/f624-completion-report.md`](docs/f624-completion-report.md) — 64/64 sessions on `openai/gpt-oss-120b` via Groq (`VALID` gate, 100% reachability, 0% FDR, honestly reported null discovery result).
-- **Knowledge Base & Textbooks:** [`docs/knowledge/00_MASTER_INDEX_AND_LEARNING_PATH.md`](docs/knowledge/00_MASTER_INDEX_AND_LEARNING_PATH.md)
+- **Historical Research Archive:** Full milestone reports, knowledge base, and competition deliverables remain preserved in git history (`git show 8ee5433:docs/knowledge/00_MASTER_INDEX_AND_LEARNING_PATH.md`).
 - **Launch & Open-Core Kit:** [`docs/launch/README.md`](docs/launch/README.md)
 
 ---
