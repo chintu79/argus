@@ -142,6 +142,12 @@ def create_engine_func(
             engine_kwargs["poolclass"] = pool.StaticPool
             engine_kwargs["connect_args"] = {"check_same_thread": False}
         else:
+            # Ensure parent directory exists for file-based SQLite on fresh installs
+            sqlite_path = get_sqlite_path(config.database_url)
+            if sqlite_path and sqlite_path != ":memory:":
+                parent_dir = os.path.dirname(sqlite_path)
+                if parent_dir:
+                    os.makedirs(parent_dir, exist_ok=True)
             # File-based SQLite: configure QueuePool and concurrency timeout
             engine_kwargs["poolclass"] = pool.QueuePool
             engine_kwargs["pool_size"] = config.pool_size

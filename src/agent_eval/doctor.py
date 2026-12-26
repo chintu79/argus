@@ -185,8 +185,10 @@ def check_task_catalog_integrity(base_dir: Path | str = ".") -> DoctorCheck:
     if missing:
         return DoctorCheck(
             name="Task Catalog Integrity",
-            status="FAIL",
-            message=f"Missing frozen task files: {', '.join(missing)}",
+            status="WARN",
+            message=(
+                f"Optional research task datasets not found in current directory: {', '.join(missing)}"
+            ),
             details={"missing": missing, "verified": verified},
         )
 

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import importlib
 import importlib.util
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -22,11 +23,19 @@ def load_langgraph_target(ref: str) -> Any:
         mod_path = Path(mod_spec).resolve()
         if not mod_path.exists():
             raise FileNotFoundError(f"LangGraph target file not found: {mod_path}")
-        spec = importlib.util.spec_from_file_location(f"argus_user_graph_{mod_path.stem}", mod_path)
+        mod_name = f"argus_user_graph_{mod_path.stem}"
+        spec = importlib.util.spec_from_file_location(mod_name, mod_path)
         if spec is None or spec.loader is None:
             raise ImportError(f"Unable to load Python module from {mod_path}")
         module = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(module)
+        # Register in sys.modules before exec so `from __future__ import annotations`
+        # resolves cleanly inside TypedDict / Pydantic / LangGraph StateGraph.
+        sys.modules[mod_name] = module
+        try:
+            spec.loader.exec_module(module)
+        except Exception:
+            sys.modules.pop(mod_name, None)
+            raise
     else:
         module = importlib.import_module(mod_spec)
 

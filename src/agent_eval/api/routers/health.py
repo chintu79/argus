@@ -24,6 +24,13 @@ router = APIRouter(tags=["System"])
     summary="Lightweight process liveness probe",
     description="Returns HTTP 200 if the process is responsive. Does not perform database operations.",
 )
+@router.get(
+    "/health",
+    response_model=HealthResponse,
+    status_code=status.HTTP_200_OK,
+    include_in_schema=True,
+    summary="Alias for /healthz liveness probe",
+)
 async def healthz() -> HealthResponse:
     """Return fast process liveness confirmation."""
     return HealthResponse(
@@ -38,6 +45,13 @@ async def healthz() -> HealthResponse:
     status_code=status.HTTP_200_OK,
     summary="Dependency and database readiness probe",
     description="Verifies database connectivity and confirmation of required schema migrations.",
+)
+@router.get(
+    "/ready",
+    response_model=ReadyResponse,
+    status_code=status.HTTP_200_OK,
+    include_in_schema=True,
+    summary="Alias for /readyz readiness probe",
 )
 async def readyz(
     queue_repo: Annotated[JobQueueRepository, Depends(get_queue_repo)],
