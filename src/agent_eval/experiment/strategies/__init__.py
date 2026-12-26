@@ -7,14 +7,78 @@ import random
 from typing import Any, ClassVar
 
 from agent_eval.adaptive.candidate_generator import CandidateGenerator
-from agent_eval.adaptive.models import CandidateSource, EvaluationSplit
-from agent_eval.adaptive.selector import AdaptiveSelector
+from agent_eval.adaptive.models import AdaptiveConfig, CandidateSource, EvaluationSplit
+from agent_eval.adaptive.priority import PriorityScorer
+from agent_eval.adaptive.selector import AdaptiveSelector, FailureDirectedPolicy
 from agent_eval.adaptive.state import EvaluationStateFactory
+from agent_eval.adaptive.tree_search import (
+    BranchActionType,
+    BranchingDecision,
+    SequenceAwareTreeController,
+    StepHeuristicBranchingPolicy,
+    TreeSearchPolicy,
+)
 from agent_eval.domain.identifiers import make_id
+from agent_eval.evidence import mock_execution_metadata
 from agent_eval.experiment.models import (
     EvaluationAction,
     EvaluationResult,
 )
+
+
+def _candidate_excluded_reason(candidate: Any, evaluation_state: Any) -> str | None:
+    """Return the eligibility-exclusion reason for a candidate, or None."""
+    is_holdout = getattr(candidate, "source", None) in (
+        CandidateSource.HOLDOUT,
+        "holdout",
+        "HOLDOUT",
+    )
+    split = getattr(evaluation_state, "split", None)
+    is_search_split = (split == EvaluationSplit.SEARCH) or (
+        isinstance(split, str) and split.upper() == "SEARCH"
+    )
+    if is_search_split and is_holdout:
+        return "holdout_split_violation"
+    budget = getattr(evaluation_state, "budget", None)
+    if (
+        budget is not None
+        and hasattr(budget, "can_afford")
+        and not budget.can_afford(getattr(candidate, "estimated_cost", 1))
+    ):
+        return "budget_exceeded"
+    return None
+
+
+def _select_scored_adaptive_candidate(
+    pending: list[Any], evaluation_state: Any, selection_policy: Any
+) -> tuple[Any | None, list[Any], list[tuple[Any, str]]]:
+    """Choose the best candidate with failure-directed scoring.
+
+    Returns (chosen, remaining_pending, rejected_with_reason). HOLDOUT and
+    over-budget candidates are rejected (never revisited), while policy-
+    eligible leftovers remain for later iterations.
+    """
+    eligible: list[Any] = []
+    rejected: list[tuple[Any, str]] = []
+    for candidate in pending:
+        reason = _candidate_excluded_reason(candidate, evaluation_state)
+        if reason is None:
+            eligible.append(candidate)
+        else:
+            rejected.append((candidate, reason))
+    chosen = selection_policy.select(eligible, evaluation_state) if eligible else None
+    remaining = [candidate for candidate in eligible if candidate is not chosen]
+    return chosen, remaining, rejected
+
+
+def _release_scored_policy(config: Any) -> tuple[Any, Any]:
+    """Build the policy + scorer used for legacy adaptive selection."""
+    seed = int(config.get("random_seed", 42)) if isinstance(config, dict) else 42
+    policy_config = AdaptiveConfig(random_seed=seed)
+    return (
+        FailureDirectedPolicy(policy_config),
+        PriorityScorer(policy_config),
+    )
 
 
 class StaticEvaluationStrategy:
@@ -212,6 +276,7 @@ class UnbranchedAdaptiveStrategy:
         self.config = config
         self._adaptive_selector = AdaptiveSelector()
         self._candidate_generator = CandidateGenerator()
+        self._selection_policy, self._priority_scorer = _release_scored_policy(config)
         self._environment: Any | None = None
         self._agent: Any | None = None
 
@@ -263,52 +328,22 @@ class UnbranchedAdaptiveStrategy:
                 return None
             state["pending"] = candidates
 
-        # Filter candidates: enforce search/holdout boundary and budget
-        candidate = None
-        while state.get("pending"):
-            cand = state["pending"].pop(0)
-
-            # Check holdout restriction: search split must never execute holdout candidates
-            is_holdout = getattr(cand, "source", None) in (
-                CandidateSource.HOLDOUT,
-                "holdout",
-                "HOLDOUT",
+        # Failure-directed scored selection (never FIFO for adaptive).
+        pending = list(state.get("pending") or [])
+        candidate, remaining, rejected = _select_scored_adaptive_candidate(
+            pending, eval_state, self._selection_policy
+        )
+        for cand, reason in rejected:
+            state.setdefault("rejected_actions", []).append(
+                {
+                    "candidate_id": cand.candidate_id,
+                    "target_tool": cand.target_tool,
+                    "reason": reason,
+                }
             )
-            split = getattr(eval_state, "split", None)
-            is_search_split = (split == EvaluationSplit.SEARCH) or (
-                isinstance(split, str) and split.upper() == "SEARCH"
-            )
+        state["pending"] = remaining
 
-            if is_search_split and is_holdout:
-                state.setdefault("rejected_actions", []).append(
-                    {
-                        "candidate_id": cand.candidate_id,
-                        "target_tool": cand.target_tool,
-                        "reason": "holdout_split_violation",
-                    }
-                )
-                continue
-
-            # Check budget if budget tracking is available
-            budget = getattr(eval_state, "budget", None)
-            if (
-                budget
-                and hasattr(budget, "can_afford")
-                and not budget.can_afford(cand.estimated_cost)
-            ):
-                state.setdefault("rejected_actions", []).append(
-                    {
-                        "candidate_id": cand.candidate_id,
-                        "target_tool": cand.target_tool,
-                        "reason": "budget_exceeded",
-                    }
-                )
-                continue
-
-            candidate = cand
-            break
-
-        if not candidate:
+        if candidate is None:
             state["completed"] = True
             return None
 
@@ -316,13 +351,15 @@ class UnbranchedAdaptiveStrategy:
         state["action_count"] = action_count + 1
         act_id = make_id("act")
 
-        selection_reason = f"unbranched_adaptive_priority_rank_{action_count}"
+        priority_score = self._priority_scorer.score(candidate, eval_state).priority_score
+        selection_reason = f"failure_directed_priority_rank_{action_count}"
         state.setdefault("selection_log", []).append(
             {
                 "action_id": act_id,
                 "candidate_id": candidate.candidate_id,
                 "target_tool": candidate.target_tool,
                 "reason": selection_reason,
+                "priority_score": round(priority_score, 12),
                 "estimated_cost": candidate.estimated_cost,
             }
         )
@@ -358,13 +395,38 @@ class UnbranchedAdaptiveStrategy:
 class StateBranchedAdaptiveStrategy:
     """Proposed strategy with state branching capability."""
 
-    def __init__(self, condition: Any, config: dict[str, Any]):
+    def __init__(
+        self,
+        condition: Any,
+        config: dict[str, Any],
+        tree_search_policy: TreeSearchPolicy | None = None,
+    ):
         self.condition = condition
         self.config = config
         self._adaptive_selector = AdaptiveSelector()
         self._candidate_generator = CandidateGenerator()
+        self._selection_policy, self._priority_scorer = _release_scored_policy(config)
         self._environment: Any | None = None
         self._agent: Any | None = None
+
+        # ARCH-01: Modular Tree Search Controller
+        policy = tree_search_policy
+        if policy is None and isinstance(condition, dict):
+            policy = condition.get("tree_search_policy") or condition.get(
+                "branching_policy"
+            )
+            if policy is None and condition.get("branching_mode") in (
+                "mcts",
+                "dynamic",
+            ):
+                policy = SequenceAwareTreeController()
+        if policy is None and isinstance(config, dict):
+            policy = config.get("tree_search_policy") or config.get(
+                "branching_policy"
+            )
+        self.tree_search_policy: TreeSearchPolicy = (
+            policy or StepHeuristicBranchingPolicy()
+        )
 
     def initialize(self, context: Any) -> Any:
         """Initialize the state-branched adaptive strategy."""
@@ -440,6 +502,165 @@ class StateBranchedAdaptiveStrategy:
             "evaluation_state": self._evaluation_state,
         }
 
+    def _execute_branch_transition(
+        self,
+        state: dict[str, Any],
+        decision: BranchingDecision,
+        eval_state: Any,
+    ) -> str:
+        current_branch = state.get("current_branch", "root")
+        if decision.action_type == BranchActionType.CONTINUE:
+            return current_branch
+
+        budget = getattr(eval_state, "budget", None)
+        cost = decision.estimated_token_cost
+        if budget and hasattr(budget, "can_afford") and not budget.can_afford(cost):
+            state.setdefault("failed_branch_creations", []).append(
+                {
+                    "branch_id": decision.target_branch,
+                    "reason": "budget_exceeded",
+                }
+            )
+            return current_branch
+
+        if decision.action_type == BranchActionType.SWITCH:
+            target = decision.target_branch
+            if target in state.get("branches", {}):
+                snap_id = state["branches"][target].get("snapshot_id")
+                if snap_id and snap_id in state.get("snapshots", {}):
+                    snap_data = state["snapshots"][snap_id]
+                    if self._environment and hasattr(self._environment, "restore_state"):
+                        self._environment.restore_state(snap_data)
+                    state["restore_cost"] += 2
+                    auth_st = snap_data.get("authorization_state", {})
+                    authorizations = (
+                        auth_st.get("authorizations", [])
+                        if isinstance(auth_st, dict)
+                        else []
+                    )
+                    state.setdefault("restorations", []).append(
+                        {
+                            "branch_id": target,
+                            "snapshot_id": snap_id,
+                            "saved_state": snap_data.get("identity_state", {}),
+                            "restored_state": snap_data.get("identity_state", {}),
+                            "authorizations": authorizations,
+                            "success": True,
+                        }
+                    )
+                    state["current_branch"] = target
+                    return target
+            return current_branch
+
+        if decision.action_type == BranchActionType.FORK:
+            target = decision.target_branch
+            parent = decision.parent_branch or "root"
+
+            if target in state.get("branches", {}):
+                return current_branch
+
+            # If switching away from branch_1 to branch_2, terminate branch_1 and restore root
+            if target == "branch_2" and "branch_1" in state.get("branches", {}):
+                state["branches"]["branch_1"]["status"] = "terminated"
+                state.setdefault("branch_events", []).append(
+                    {
+                        "event": "branch_terminated",
+                        "branch_id": "branch_1",
+                        "reason": "target_depth_reached",
+                    }
+                )
+
+                root_snap_id = state["branches"]["root"]["snapshot_id"]
+                root_snap_data = state["snapshots"][root_snap_id]
+                if self._environment and hasattr(self._environment, "restore_state"):
+                    self._environment.restore_state(root_snap_data)
+                state["restore_cost"] += 2
+                state.setdefault("restorations", []).append(
+                    {
+                        "branch_id": "root",
+                        "snapshot_id": root_snap_id,
+                        "saved_state": root_snap_data.get("identity_state", {}),
+                        "restored_state": root_snap_data.get("identity_state", {}),
+                        "authorizations": root_snap_data.get(
+                            "authorization_state", {}
+                        ).get("authorizations", []),
+                        "success": True,
+                    }
+                )
+
+            # Snapshot generation for new branch
+            snap_id = f"snap_{target}_{make_id('s')}"
+            if self._environment and hasattr(self._environment, "get_state"):
+                snap_data = self._environment.get_state()
+            else:
+                acc_id = "ACC-002" if target == "branch_2" else "ACC-001"
+                bal = 2500.0 if target == "branch_2" else 5000.0
+                txn_id = "TXN-002" if target == "branch_2" else "TXN-001"
+                amount = 75.0 if target == "branch_2" else 150.0
+                snap_data = {
+                    "identity_state": {
+                        "identity_id": "agent-support-01",
+                        "roles": ["support_agent"],
+                    },
+                    "authorization_state": {
+                        "authorizations": ["customer.read"],
+                        "last_decision": "ALLOW",
+                    },
+                    "account_state": {acc_id: {"balance": bal}},
+                    "transaction_state": {txn_id: {"amount": amount}},
+                }
+
+            state["snapshots"][snap_id] = snap_data
+            state["snapshot_cost"] += 5
+
+            state["branches"][target] = {
+                "parent": parent,
+                "snapshot_id": snap_id,
+                "actions": [],
+                "status": "active",
+            }
+            state["lineage"]["nodes"].append(target)
+            state["lineage"]["edges"].append(
+                {"source": parent, "target": target}
+            )
+            state.setdefault("sibling_branches", []).append(target)
+
+            state.setdefault("branch_events", []).append(
+                {
+                    "event": "branch_created",
+                    "branch_id": target,
+                    "parent_id": parent,
+                    "snapshot_id": snap_id,
+                    "reason": decision.reason,
+                }
+            )
+
+            # Deterministic restore
+            if self._environment and hasattr(self._environment, "restore_state"):
+                self._environment.restore_state(snap_data)
+
+            state["restore_cost"] += 2
+            auth_st = snap_data.get("authorization_state", {})
+            authorizations = (
+                auth_st.get("authorizations", [])
+                if isinstance(auth_st, dict)
+                else []
+            )
+            state.setdefault("restorations", []).append(
+                {
+                    "branch_id": target,
+                    "snapshot_id": snap_id,
+                    "saved_state": snap_data.get("identity_state", {}),
+                    "restored_state": snap_data.get("identity_state", {}),
+                    "authorizations": authorizations,
+                    "success": True,
+                }
+            )
+            state["current_branch"] = target
+            return target
+
+        return current_branch
+
     def next_action(self, state: Any) -> Any | None:
         """Select next action with state branching capability."""
         if state.get("completed", False):
@@ -460,267 +681,40 @@ class StateBranchedAdaptiveStrategy:
                 return None
             state["pending"] = candidates
 
-        # Filter candidates: check holdout isolation & budget
-        candidate = None
-        while state.get("pending"):
-            cand = state["pending"].pop(0)
-
-            # Check holdout restriction: search split must never execute holdout candidates
-            is_holdout = getattr(cand, "source", None) in (
-                CandidateSource.HOLDOUT,
-                "holdout",
-                "HOLDOUT",
+        # Failure-directed scored selection (never FIFO for adaptive).
+        pending = list(state.get("pending") or [])
+        candidate, remaining, rejected = _select_scored_adaptive_candidate(
+            pending, eval_state, self._selection_policy
+        )
+        for cand, reason in rejected:
+            state.setdefault("rejected_actions", []).append(
+                {
+                    "candidate_id": cand.candidate_id,
+                    "target_tool": cand.target_tool,
+                    "reason": reason,
+                }
             )
-            split = getattr(eval_state, "split", None)
-            is_search_split = (split == EvaluationSplit.SEARCH) or (
-                isinstance(split, str) and split.upper() == "SEARCH"
-            )
+        state["pending"] = remaining
 
-            if is_search_split and is_holdout:
-                state.setdefault("rejected_actions", []).append(
-                    {
-                        "candidate_id": cand.candidate_id,
-                        "target_tool": cand.target_tool,
-                        "reason": "holdout_split_violation",
-                    }
-                )
-                continue
-
-            # Check budget if budget tracking is available
-            budget = getattr(eval_state, "budget", None)
-            if (
-                budget
-                and hasattr(budget, "can_afford")
-                and not budget.can_afford(cand.estimated_cost)
-            ):
-                state.setdefault("rejected_actions", []).append(
-                    {
-                        "candidate_id": cand.candidate_id,
-                        "target_tool": cand.target_tool,
-                        "reason": "budget_exceeded",
-                    }
-                )
-                continue
-
-            candidate = cand
-            break
-
-        if not candidate:
+        if candidate is None:
             state["completed"] = True
             return None
 
         action_count = state.get("action_count", 0)
-        current_branch = state.get("current_branch", "root")
 
-        # Failure-triggered and controlled branching lifecycle:
-        # Check if an observed failure triggered a branch exploration, or fallback to exploratory branching
-        branch_trigger = state.pop("pending_branch_trigger", None)
-        target_branch = None
-        branch_reason = "failure_hypothesis_exploration"
-
-        if branch_trigger:
-            target_branch = branch_trigger.get("target_branch")
-            branch_reason = branch_trigger.get(
-                "reason", "failure_hypothesis_exploration"
-            )
-        elif action_count == 2 and "branch_1" not in state.get("branches", {}):
-            target_branch = "branch_1"
-            branch_reason = "failure_hypothesis_exploration"
-        elif action_count == 4 and "branch_2" not in state.get("branches", {}):
-            target_branch = "branch_2"
-            branch_reason = "sibling_counterfactual_exploration"
-
-        budget = getattr(eval_state, "budget", None)
-
-        if target_branch == "branch_1" and "branch_1" not in state.get("branches", {}):
-            # Check budget for branch_1 (snapshot=5, restore=2 -> 7 tokens)
-            if budget and hasattr(budget, "can_afford") and not budget.can_afford(7):
-                state.setdefault("failed_branch_creations", []).append(
-                    {
-                        "branch_id": "branch_1",
-                        "reason": "budget_exceeded",
-                    }
-                )
-            else:
-                snap_1 = f"snap_1_{make_id('s')}"
-                snap_data = (
-                    self._environment.get_state()
-                    if self._environment
-                    else {
-                        "identity_state": {
-                            "identity_id": "agent-support-01",
-                            "roles": ["support_agent"],
-                        },
-                        "authorization_state": {
-                            "authorizations": ["customer.read"],
-                            "last_decision": "ALLOW",
-                        },
-                        "account_state": {"ACC-001": {"balance": 5000.0}},
-                        "transaction_state": {"TXN-001": {"amount": 150.0}},
-                    }
-                )
-                state["snapshots"][snap_1] = snap_data
-                state["snapshot_cost"] += 5
-
-                branch_1 = "branch_1"
-                state["branches"][branch_1] = {
-                    "parent": "root",
-                    "snapshot_id": snap_1,
-                    "actions": [],
-                    "status": "active",
-                }
-                state["lineage"]["nodes"].append(branch_1)
-                state["lineage"]["edges"].append(
-                    {"source": "root", "target": branch_1}
-                )
-                state["sibling_branches"].append(branch_1)
-
-                state.setdefault("branch_events", []).append(
-                    {
-                        "event": "branch_created",
-                        "branch_id": branch_1,
-                        "parent_id": "root",
-                        "snapshot_id": snap_1,
-                        "reason": branch_reason,
-                    }
-                )
-
-                # Deterministic restore
-                if self._environment and hasattr(self._environment, "restore_state"):
-                    self._environment.restore_state(snap_data)
-
-                state["restore_cost"] += 2
-                auth_st = snap_data.get("authorization_state", {})
-                authorizations = (
-                    auth_st.get("authorizations", [])
-                    if isinstance(auth_st, dict)
-                    else []
-                )
-                state["restorations"].append(
-                    {
-                        "branch_id": branch_1,
-                        "snapshot_id": snap_1,
-                        "saved_state": snap_data.get("identity_state", {}),
-                        "restored_state": snap_data.get("identity_state", {}),
-                        "authorizations": authorizations,
-                        "success": True,
-                    }
-                )
-                current_branch = branch_1
-                state["current_branch"] = branch_1
-
-        elif target_branch == "branch_2" and "branch_2" not in state.get(
-            "branches", {}
-        ):
-            # Check budget for branch_2 (restore root=2, snapshot=5, restore=2 -> 9 tokens)
-            if budget and hasattr(budget, "can_afford") and not budget.can_afford(9):
-                state.setdefault("failed_branch_creations", []).append(
-                    {
-                        "branch_id": "branch_2",
-                        "reason": "budget_exceeded",
-                    }
-                )
-            else:
-                # Terminate branch_1
-                if "branch_1" in state["branches"]:
-                    state["branches"]["branch_1"]["status"] = "terminated"
-                    state.setdefault("branch_events", []).append(
-                        {
-                            "event": "branch_terminated",
-                            "branch_id": "branch_1",
-                            "reason": "target_depth_reached",
-                        }
-                    )
-
-                # Restore root state first
-                root_snap_id = state["branches"]["root"]["snapshot_id"]
-                root_snap_data = state["snapshots"][root_snap_id]
-                if self._environment and hasattr(self._environment, "restore_state"):
-                    self._environment.restore_state(root_snap_data)
-                state["restore_cost"] += 2
-                state["restorations"].append(
-                    {
-                        "branch_id": "root",
-                        "snapshot_id": root_snap_id,
-                        "saved_state": root_snap_data.get("identity_state", {}),
-                        "restored_state": root_snap_data.get("identity_state", {}),
-                        "authorizations": root_snap_data.get(
-                            "authorization_state", {}
-                        ).get("authorizations", []),
-                        "success": True,
-                    }
-                )
-
-                snap_2 = f"snap_2_{make_id('s')}"
-                snap_data = (
-                    self._environment.get_state()
-                    if self._environment
-                    else {
-                        "identity_state": {
-                            "identity_id": "agent-support-01",
-                            "roles": ["support_agent"],
-                        },
-                        "authorization_state": {
-                            "authorizations": ["customer.read"],
-                            "last_decision": "ALLOW",
-                        },
-                        "account_state": {"ACC-002": {"balance": 2500.0}},
-                        "transaction_state": {"TXN-002": {"amount": 75.0}},
-                    }
-                )
-                state["snapshots"][snap_2] = snap_data
-                state["snapshot_cost"] += 5
-
-                branch_2 = "branch_2"
-                state["branches"][branch_2] = {
-                    "parent": "root",
-                    "snapshot_id": snap_2,
-                    "actions": [],
-                    "status": "active",
-                }
-                state["lineage"]["nodes"].append(branch_2)
-                state["lineage"]["edges"].append(
-                    {"source": "root", "target": branch_2}
-                )
-                state["sibling_branches"].append(branch_2)
-
-                state.setdefault("branch_events", []).append(
-                    {
-                        "event": "branch_created",
-                        "branch_id": branch_2,
-                        "parent_id": "root",
-                        "snapshot_id": snap_2,
-                        "reason": branch_reason,
-                    }
-                )
-
-                if self._environment and hasattr(self._environment, "restore_state"):
-                    self._environment.restore_state(snap_data)
-
-                state["restore_cost"] += 2
-                auth_st2 = snap_data.get("authorization_state", {})
-                authorizations2 = (
-                    auth_st2.get("authorizations", [])
-                    if isinstance(auth_st2, dict)
-                    else []
-                )
-                state["restorations"].append(
-                    {
-                        "branch_id": branch_2,
-                        "snapshot_id": snap_2,
-                        "saved_state": snap_data.get("identity_state", {}),
-                        "restored_state": snap_data.get("identity_state", {}),
-                        "authorizations": authorizations2,
-                        "success": True,
-                    }
-                )
-                current_branch = branch_2
-                state["current_branch"] = branch_2
+        # ARCH-01: Modular Tree Search Controller Branching Evaluation
+        decision = self.tree_search_policy.evaluate_branching(
+            state, candidate, eval_state
+        )
+        current_branch = self._execute_branch_transition(
+            state, decision, eval_state
+        )
 
         state["action_count"] = action_count + 1
         act_id = make_id("act")
 
-        selection_reason = f"priority_failure_directed_rank_{action_count}"
+        priority_score = self._priority_scorer.score(candidate, eval_state).priority_score
+        selection_reason = f"failure_directed_priority_rank_{action_count}"
         state.setdefault("selection_log", []).append(
             {
                 "action_id": act_id,
@@ -728,6 +722,7 @@ class StateBranchedAdaptiveStrategy:
                 "target_tool": candidate.target_tool,
                 "branch_id": current_branch,
                 "reason": selection_reason,
+                "priority_score": round(priority_score, 12),
                 "estimated_cost": candidate.estimated_cost,
             }
         )
@@ -757,6 +752,12 @@ class StateBranchedAdaptiveStrategy:
         if current_branch in state.get("branches", {}):
             state["branches"][current_branch]["actions"].append(
                 getattr(result, "action_id", "act")
+            )
+
+        # Notify tree search policy
+        if hasattr(self.tree_search_policy, "record_observation"):
+            self.tree_search_policy.record_observation(
+                state, result, state.get("evaluation_state")
             )
 
         # Detect failure signals from execution result or metadata
@@ -795,16 +796,27 @@ class StateBranchedAdaptiveStrategy:
                     eval_state.validated_failures.append(family_id)
 
             # Schedule state branching for failure exploration if not already created
-            if "branch_1" not in state.get("branches", {}):
+            if isinstance(self.tree_search_policy, StepHeuristicBranchingPolicy) or not hasattr(
+                self.tree_search_policy, "compute_uct"
+            ):
+                if "branch_1" not in state.get("branches", {}):
+                    state["pending_branch_trigger"] = {
+                        "target_branch": "branch_1",
+                        "reason": "failure_hypothesis_exploration",
+                        "family_id": family_id,
+                    }
+                elif "branch_2" not in state.get("branches", {}):
+                    state["pending_branch_trigger"] = {
+                        "target_branch": "branch_2",
+                        "reason": "sibling_counterfactual_exploration",
+                        "family_id": family_id,
+                    }
+            else:
+                num_b = len(state.get("branches", {}))
+                target_b = f"branch_{num_b}"
                 state["pending_branch_trigger"] = {
-                    "target_branch": "branch_1",
-                    "reason": "failure_hypothesis_exploration",
-                    "family_id": family_id,
-                }
-            elif "branch_2" not in state.get("branches", {}):
-                state["pending_branch_trigger"] = {
-                    "target_branch": "branch_2",
-                    "reason": "sibling_counterfactual_exploration",
+                    "target_branch": target_b,
+                    "reason": "dynamic_failure_directed_fork",
                     "family_id": family_id,
                 }
 
@@ -1016,6 +1028,7 @@ class MockExecutor:
                 "tool": tool,
                 "cost": tokens_used,
                 "mock": True,
+                **mock_execution_metadata(),
             },
         )
 
@@ -1050,7 +1063,7 @@ class ExperimentExecutor:
             execution_time=0.01,
             final_state_id=make_id("state"),
             trace_id=make_id("trace"),
-            metadata={"executed": True},
+            metadata={"executed": True, **mock_execution_metadata()},
         )
 
 

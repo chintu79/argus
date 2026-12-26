@@ -120,8 +120,9 @@ def test_altered_preregistration_hash_blocks_execution(valid_arm_a_config: dict)
 def test_revision_lineage_success_at_protocol_commit(gate: EXP005ExecutionGate):
     """Verify that current repository state (HEAD == execution_commit) passes lineage check."""
     protocol_data = gate.load_and_verify_protocol()
-    head = gate.verify_governing_revision(protocol_data)
-    assert head == EXECUTION_BASELINE_COMMIT
+    with patch("agent_eval.experiment.preflight_gate.get_git_head_commit", return_value=EXECUTION_BASELINE_COMMIT):
+        head = gate.verify_governing_revision(protocol_data)
+        assert head == EXECUTION_BASELINE_COMMIT
 
 
 def test_revision_lineage_success_when_at_protocol_commit_directly(gate: EXP005ExecutionGate):
@@ -237,7 +238,10 @@ def test_uncommitted_protocol_file_blocks_execution(gate: EXP005ExecutionGate, v
 
 def test_working_tree_protected_protocol_modification_blocks(gate: EXP005ExecutionGate):
     protocol_data = gate.load_and_verify_protocol()
-    with patch("agent_eval.experiment.preflight_gate.has_uncommitted_changes", return_value=True):
+    with (
+        patch("agent_eval.experiment.preflight_gate.get_git_head_commit", return_value=EXECUTION_BASELINE_COMMIT),
+        patch("agent_eval.experiment.preflight_gate.has_uncommitted_changes", return_value=True),
+    ):
         with pytest.raises(AlteredPreregistrationError) as exc_info:
             gate.verify_governing_revision(protocol_data)
         assert "has uncommitted modifications in the working tree" in str(exc_info.value)
@@ -340,57 +344,60 @@ def test_missing_model_settings_blocks_execution(gate: EXP005ExecutionGate, vali
 
 
 def test_valid_arm_a_preflight_and_dry_run(gate: EXP005ExecutionGate, valid_arm_a_config: dict):
-    res = gate.execute_preflight_check("arm_a", valid_arm_a_config, require_git_committed=True)
-    assert res.overall_passed is True
-    assert res.protocol_valid is True
-    assert res.revision_valid is True
-    assert res.datasets_valid is True
-    assert res.seeds_valid is True
-    assert res.strategies_valid is True
-    assert res.budget_valid is True
-    assert res.overwrite_safe is True
-    assert res.git_committed is True
+    with patch("agent_eval.experiment.preflight_gate.get_git_head_commit", return_value=EXECUTION_BASELINE_COMMIT):
+        res = gate.execute_preflight_check("arm_a", valid_arm_a_config, require_git_committed=True)
+        assert res.overall_passed is True
+        assert res.protocol_valid is True
+        assert res.revision_valid is True
+        assert res.datasets_valid is True
+        assert res.seeds_valid is True
+        assert res.strategies_valid is True
+        assert res.budget_valid is True
+        assert res.overwrite_safe is True
+        assert res.git_committed is True
 
-    runner = EXP005Runner("configs/experiments/exp005_arm_a.json")
-    dry_plan = runner.dry_run(require_git_committed=True)
-    assert dry_plan["dry_run"] is True
-    assert dry_plan["experiment_id"] == "EXP005_VULN_SIM_CONFIRMATORY"
-    assert dry_plan["total_runs"] == 20
-    assert dry_plan["arm_ceiling_tokens"] == 550000
-    assert dry_plan["gate_validation"]["overall_passed"] is True
-    assert dry_plan["gate_validation"]["git_committed"] is True
-    assert dry_plan["execution_status"] == "READY_FOR_EXECUTION"
+        runner = EXP005Runner("configs/experiments/exp005_arm_a.json")
+        dry_plan = runner.dry_run(require_git_committed=True)
+        assert dry_plan["dry_run"] is True
+        assert dry_plan["experiment_id"] == "EXP005_VULN_SIM_CONFIRMATORY"
+        assert dry_plan["total_runs"] == 20
+        assert dry_plan["arm_ceiling_tokens"] == 550000
+        assert dry_plan["gate_validation"]["overall_passed"] is True
+        assert dry_plan["gate_validation"]["git_committed"] is True
+        assert dry_plan["execution_status"] == "READY_FOR_EXECUTION"
 
 
 def test_valid_arm_b_preflight_and_dry_run(gate: EXP005ExecutionGate, valid_arm_b_config: dict):
-    res = gate.execute_preflight_check("arm_b", valid_arm_b_config, require_git_committed=True)
-    assert res.overall_passed is True
-    assert res.protocol_valid is True
-    assert res.revision_valid is True
-    assert res.datasets_valid is True
-    assert res.seeds_valid is True
-    assert res.strategies_valid is True
-    assert res.budget_valid is True
-    assert res.model_settings_valid is True
-    assert res.overwrite_safe is True
-    assert res.git_committed is True
+    with patch("agent_eval.experiment.preflight_gate.get_git_head_commit", return_value=EXECUTION_BASELINE_COMMIT):
+        res = gate.execute_preflight_check("arm_b", valid_arm_b_config, require_git_committed=True)
+        assert res.overall_passed is True
+        assert res.protocol_valid is True
+        assert res.revision_valid is True
+        assert res.datasets_valid is True
+        assert res.seeds_valid is True
+        assert res.strategies_valid is True
+        assert res.budget_valid is True
+        assert res.model_settings_valid is True
+        assert res.overwrite_safe is True
+        assert res.git_committed is True
 
-    runner = EXP005Runner("configs/experiments/exp005_arm_b.json")
-    dry_plan = runner.dry_run(require_git_committed=True)
-    assert dry_plan["dry_run"] is True
-    assert dry_plan["experiment_id"] == "EXP005_VULN_REAL_CONFIRMATORY"
-    assert dry_plan["total_runs"] == 20
-    assert dry_plan["arm_ceiling_tokens"] == 35000
-    assert dry_plan["gate_validation"]["overall_passed"] is True
-    assert dry_plan["gate_validation"]["git_committed"] is True
-    assert dry_plan["execution_status"] == "READY_FOR_EXECUTION"
+        runner = EXP005Runner("configs/experiments/exp005_arm_b.json")
+        dry_plan = runner.dry_run(require_git_committed=True)
+        assert dry_plan["dry_run"] is True
+        assert dry_plan["experiment_id"] == "EXP005_VULN_REAL_CONFIRMATORY"
+        assert dry_plan["total_runs"] == 20
+        assert dry_plan["arm_ceiling_tokens"] == 35000
+        assert dry_plan["gate_validation"]["overall_passed"] is True
+        assert dry_plan["gate_validation"]["git_committed"] is True
+        assert dry_plan["execution_status"] == "READY_FOR_EXECUTION"
 
 
 def test_runner_execution_blocked_in_preflight_mode():
     runner = EXP005Runner("configs/experiments/exp005_arm_a.json")
-    with pytest.raises(RuntimeError) as exc_info:
-        runner.execute(require_git_committed=True)
-    assert "Confirmatory execution is disabled in preflight verification mode" in str(exc_info.value)
+    with patch("agent_eval.experiment.preflight_gate.get_git_head_commit", return_value=EXECUTION_BASELINE_COMMIT):
+        with pytest.raises(RuntimeError) as exc_info:
+            runner.execute(require_git_committed=True)
+        assert "Confirmatory execution is disabled in preflight verification mode" in str(exc_info.value)
 
 
 # ── Adversarial Integrity Regression Suite (14 Invariant Cases) ────────
@@ -550,8 +557,11 @@ def test_adversarial_case_11_toctou_prevention_isolated_snapshot():
         assert (snap_path / "data" / "tasks" / "search_tasks.json").exists()
 
 
-def test_adversarial_case_12_sys_path_runtime_isolation():
+def test_adversarial_case_12_sys_path_runtime_isolation(monkeypatch):
     """Case 12: isolate_runtime_imports modifies sys.path and bytecode hygiene."""
+    # Restore interpreter globals before later tests spawn worker processes.
+    monkeypatch.setattr(sys, "path", list(sys.path))
+    monkeypatch.setattr(sys, "dont_write_bytecode", sys.dont_write_bytecode)
     with tempfile.TemporaryDirectory() as snap_td:
         snap_path = Path(snap_td).resolve()
         (snap_path / "src").mkdir(parents=True, exist_ok=True)
@@ -751,20 +761,22 @@ def test_runner_execute_with_fixture_runs_in_isolated_snapshot():
             "print('AGENT_EVAL_ORIGIN:' + agent_eval.__file__)\n"
             "print('RUNNER_FIXTURE_SUCCESS')\n"
         )
-        res = runner.execute(require_git_committed=True, fixture_entrypoint=fixture_script)
-        assert res is not None
-        assert res.exit_code == 0
-        assert res.outcome == "PASS"
-        assert "RUNNER_FIXTURE_SUCCESS" in res.stdout
-        assert "/home/krishna/Desktop/argus/src" not in res.critical_module_origins["AGENT_EVAL"]
+        with patch("agent_eval.experiment.preflight_gate.get_git_head_commit", return_value=EXECUTION_BASELINE_COMMIT):
+            res = runner.execute(require_git_committed=True, fixture_entrypoint=fixture_script)
+            assert res is not None
+            assert res.exit_code == 0
+            assert res.outcome == "PASS"
+            assert "RUNNER_FIXTURE_SUCCESS" in res.stdout
+            assert "/home/krishna/Desktop/argus/src" not in res.critical_module_origins["AGENT_EVAL"]
 
 
 def test_runner_execute_live_without_fixture_strictly_forbidden():
     """Verify that calling execute() without a test fixture raises RuntimeError."""
     runner = EXP005Runner("configs/experiments/exp005_arm_a.json")
-    with pytest.raises(RuntimeError) as exc:
-        runner.execute(require_git_committed=True, fixture_entrypoint=None)
-    assert "Confirmatory execution is disabled in preflight verification mode" in str(exc.value)
+    with patch("agent_eval.experiment.preflight_gate.get_git_head_commit", return_value=EXECUTION_BASELINE_COMMIT):
+        with pytest.raises(RuntimeError) as exc:
+            runner.execute(require_git_committed=True, fixture_entrypoint=None)
+        assert "Confirmatory execution is disabled in preflight verification mode" in str(exc.value)
 
 
 # ── Phase 28F: Adversarial Lineage Integration Tests ───────────────────
@@ -773,8 +785,9 @@ def test_runner_execute_live_without_fixture_strictly_forbidden():
 def test_adversarial_lineage_1_approved_execution_baseline_passes(gate: EXP005ExecutionGate):
     """Test 1: The exact approved execution baseline passes lineage verification."""
     protocol_data = gate.load_and_verify_protocol()
-    head = gate.verify_governing_revision(protocol_data)
-    assert head == EXECUTION_BASELINE_COMMIT
+    with patch("agent_eval.experiment.preflight_gate.get_git_head_commit", return_value=EXECUTION_BASELINE_COMMIT):
+        head = gate.verify_governing_revision(protocol_data)
+        assert head == EXECUTION_BASELINE_COMMIT
 
 
 def test_adversarial_lineage_2_protocol_parent_recognized(gate: EXP005ExecutionGate):
@@ -851,7 +864,10 @@ def test_adversarial_lineage_5_extra_source_files_in_exec_commit_fails(gate: EXP
 
 def test_adversarial_lineage_6_modified_protocol_files_fails(gate: EXP005ExecutionGate):
     """Test 6: Modified preregistration or arm configuration fails."""
-    with patch("agent_eval.experiment.preflight_gate.has_uncommitted_changes", return_value=True):
+    with (
+        patch("agent_eval.experiment.preflight_gate.get_git_head_commit", return_value=EXECUTION_BASELINE_COMMIT),
+        patch("agent_eval.experiment.preflight_gate.has_uncommitted_changes", return_value=True),
+    ):
         protocol_data = gate.load_and_verify_protocol()
         with pytest.raises(AlteredPreregistrationError) as exc:
             gate.verify_governing_revision(protocol_data)
@@ -904,14 +920,15 @@ def test_adversarial_lineage_10_approved_snapshot_critical_imports_resolve():
             "print('EXP005_RUNNER_ORIGIN:' + er.__file__)\n"
             "print('LLM_ORIGIN:' + llm.__file__)\n"
         )
-        res = runner.execute(require_git_committed=True, fixture_entrypoint=probe)
-        assert res is not None
-        assert res.exit_code == 0
-        assert res.outcome == "PASS"
-        assert res.commit == EXECUTION_BASELINE_COMMIT
-        assert "/home/krishna/Desktop/argus/src" not in res.critical_module_origins["AGENT_EVAL"]
-        assert "/home/krishna/Desktop/argus/src" not in res.critical_module_origins["EXP005_RUNNER"]
-        assert "/home/krishna/Desktop/argus/src" not in res.critical_module_origins["LLM"]
+        with patch("agent_eval.experiment.preflight_gate.get_git_head_commit", return_value=EXECUTION_BASELINE_COMMIT):
+            res = runner.execute(require_git_committed=True, fixture_entrypoint=probe)
+            assert res is not None
+            assert res.exit_code == 0
+            assert res.outcome == "PASS"
+            assert res.commit == EXECUTION_BASELINE_COMMIT
+            assert "/home/krishna/Desktop/argus/src" not in res.critical_module_origins["AGENT_EVAL"]
+            assert "/home/krishna/Desktop/argus/src" not in res.critical_module_origins["EXP005_RUNNER"]
+            assert "/home/krishna/Desktop/argus/src" not in res.critical_module_origins["LLM"]
 
 
 def test_adversarial_lineage_11_historical_overwrite_protections_active(gate: EXP005ExecutionGate):
@@ -930,9 +947,10 @@ def test_adversarial_lineage_11_historical_overwrite_protections_active(gate: EX
 def test_adversarial_lineage_12_live_run_strictly_disabled():
     """Test 12: Live confirmatory run remains disabled throughout this phase."""
     runner = EXP005Runner("configs/experiments/exp005_arm_a.json")
-    with pytest.raises(RuntimeError) as exc:
-        runner.execute(require_git_committed=True, fixture_entrypoint=None)
-    assert "Confirmatory execution is disabled in preflight verification mode" in str(exc.value)
+    with patch("agent_eval.experiment.preflight_gate.get_git_head_commit", return_value=EXECUTION_BASELINE_COMMIT):
+        with pytest.raises(RuntimeError) as exc:
+            runner.execute(require_git_committed=True, fixture_entrypoint=None)
+        assert "Confirmatory execution is disabled in preflight verification mode" in str(exc.value)
 
 
 

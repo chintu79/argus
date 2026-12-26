@@ -11,12 +11,56 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+import re
 import subprocess
 from dataclasses import dataclass, field
+from enum import Enum
 from pathlib import Path
 from typing import Any
 
 logger = logging.getLogger("exp005_gate")
+
+
+class GateMode(str, Enum):
+    """Operational mode for preflight execution gate.
+
+    FROZEN_REPLICATION:
+        Strict scientific replication mode. Requires exact authorized baseline
+        commit, approved tree hash, clean working tree, and raises errors on any
+        divergence or uncommitted changes to critical paths.
+
+    DEVELOPMENT:
+        Active development mode. Permits execution against arbitrary branches/commits
+        and dirty working trees, while maintaining dataset, budget, and overwrite
+        invariants. Explicitly marks reproducibility as UNVERIFIED_DEVELOPMENT_BUILD.
+    """
+
+    FROZEN_REPLICATION = "FROZEN_REPLICATION"
+    DEVELOPMENT = "DEVELOPMENT"
+
+
+def normalize_gate_mode(mode: GateMode | str) -> GateMode:
+    """Validate and normalize gate mode, failing closed on unknown values."""
+    if isinstance(mode, GateMode):
+        return mode
+    if isinstance(mode, str):
+        clean = mode.strip().upper()
+        if clean in ("FROZEN_REPLICATION", "FROZEN"):
+            return GateMode.FROZEN_REPLICATION
+        if clean in ("DEVELOPMENT", "DEV"):
+            return GateMode.DEVELOPMENT
+    raise InvalidGateModeError(
+        f"Invalid gate mode: '{mode}'. Allowed modes are GateMode.FROZEN_REPLICATION and GateMode.DEVELOPMENT."
+    )
+
+
+def validate_commit_hash(commit: str, name: str = "Commit") -> None:
+    """Validate that commit hash is a 40-character hexadecimal string."""
+    if not isinstance(commit, str) or not re.match(r"^[0-9a-fA-F]{40}$", commit):
+        raise GoverningRevisionMismatchError(
+            f"{name} must be a valid 40-character hexadecimal commit hash, got '{commit}'"
+        )
+
 
 FROZEN_PREREGISTRATION_HASH = "8bb919cdc40d1deb4a9a12f83ddd9670b307551d7e785ac2cadebf64eb6c3cf5"
 FROZEN_ARM_A_HASH = "bfa5e3e8f60f005d775c8ec384dad1a4a78c54b72668ebea253ed5fa3397b0ea"
@@ -76,6 +120,10 @@ TRUST_BOUNDARY_PACKAGE_PREFIXES = [
 
 class PreflightGateError(Exception):
     """Base exception for all preflight execution gate failures."""
+
+
+class InvalidGateModeError(PreflightGateError):
+    """Raised when an unrecognized or invalid gate mode is specified."""
 
 
 class MissingPreregistrationError(PreflightGateError):
@@ -380,7 +428,9 @@ class EXP005ExecutionGate:
         execution_commit: str = EXECUTION_BASELINE_COMMIT,
         expected_execution_tree: str = APPROVED_EXECUTION_TREE_HASH,
         repo_root: str | Path = ".",
+        gate_mode: GateMode | str = GateMode.FROZEN_REPLICATION,
     ):
+        self.gate_mode = normalize_gate_mode(gate_mode)
         self.protocol_path = Path(protocol_path)
         self.expected_protocol_hash = expected_protocol_hash
         self.expected_baseline_revision = (
@@ -393,6 +443,14 @@ class EXP005ExecutionGate:
         self.execution_commit = execution_commit
         self.expected_execution_tree = expected_execution_tree
         self.repo_root = Path(repo_root)
+
+        # Validate commit format integrity
+        if self.expected_baseline_revision:
+            validate_commit_hash(self.expected_baseline_revision, "Baseline revision")
+        if self.protocol_commit:
+            validate_commit_hash(self.protocol_commit, "Protocol commit")
+        if self.execution_commit:
+            validate_commit_hash(self.execution_commit, "Execution commit")
 
     def load_and_verify_protocol(self) -> dict[str, Any]:
         """Verify presence and cryptographic hash of preregistration protocol."""
@@ -415,6 +473,7 @@ class EXP005ExecutionGate:
         """Verify git revision lineage and policy compliance.
 
         Policy requirements:
+        In FROZEN_REPLICATION mode:
         1. Registered baseline revision exists in repository.
         2. Protocol commit exists in repository.
         3. Baseline revision is an ancestor of protocol commit.
@@ -423,17 +482,35 @@ class EXP005ExecutionGate:
         6. Current HEAD is not behind protocol commit.
         7. No unapproved changes to experiment-critical tracked code between protocol commit and HEAD.
         8. Protected protocol and arm configuration files have no uncommitted modifications in working tree.
+
+        In DEVELOPMENT mode:
+        1. Git repository metadata is accessible (current HEAD resolves).
+        2. Preregistration protocol baseline format is valid.
+        3. Allows active branch development, arbitrary commits, and dirty working trees.
+        4. Records active git revision and working tree state into verification metadata.
         """
-        # 1. Baseline verification
+        # Baseline verification in protocol
         reg_baseline = protocol_data.get("governing_code", {}).get("git_commit")
         if not reg_baseline:
             raise GoverningRevisionMismatchError("No git_commit specified in preregistration governing_code")
+
+        validate_commit_hash(reg_baseline, "Preregistration git_commit")
 
         if self.expected_baseline_revision and reg_baseline != self.expected_baseline_revision:
             raise GoverningRevisionMismatchError(
                 f"Preregistration git_commit ({reg_baseline}) does not match expected baseline ({self.expected_baseline_revision})"
             )
 
+        current_head = get_git_head_commit(self.repo_root)
+        if current_head == "UNKNOWN":
+            raise GoverningRevisionMismatchError("Git repository metadata unavailable; cannot determine HEAD commit")
+
+        # In DEVELOPMENT mode, bypass frozen revision lock and allow dirty trees
+        if self.gate_mode == GateMode.DEVELOPMENT:
+            logger.info("EXP005 Gate operating in DEVELOPMENT mode at HEAD %s; frozen lineage lock bypassed", current_head)
+            return current_head
+
+        # ── FROZEN_REPLICATION MODE STRICT LINEAGE CHECKS ──
         if not is_git_commit_exists(reg_baseline, self.repo_root):
             raise GoverningRevisionMismatchError(
                 f"Registered baseline revision {reg_baseline} does not exist in git database"
@@ -462,12 +539,7 @@ class EXP005ExecutionGate:
                 f"Unexpected source modifications introduced in protocol commit {self.protocol_commit}: {disallowed_in_proto_commit}"
             )
 
-        # 5. Current HEAD verification
-        current_head = get_git_head_commit(self.repo_root)
-        if current_head == "UNKNOWN":
-            raise GoverningRevisionMismatchError("Git repository metadata unavailable; cannot determine HEAD commit")
-
-        # 6. Ancestry and Two-Revision Lineage Verification
+        # 5. Ancestry and Two-Revision Lineage Verification
         if current_head == self.protocol_commit:
             # Operating at pure protocol commit
             pass
@@ -536,7 +608,7 @@ class EXP005ExecutionGate:
                 f"Protocol commit ({self.protocol_commit}) is not an ancestor of current HEAD ({current_head})"
             )
 
-        # 7. Check working-tree status of protected protocol and arm files
+        # 6. Check working-tree status of protected protocol and arm files
         protected_protocol_files = [
             "configs/experiments/exp005_preregistration.json",
             "configs/experiments/exp005_arm_a.json",
@@ -698,49 +770,71 @@ class EXP005ExecutionGate:
                 raise MissingModelSettingsError(f"Non-negative retry count required, got: {retries}")
 
     def verify_source_integrity(self) -> dict[str, Any]:
-        """Verify that the repository source tree is clean, untampered, and unpolluted.
-        
+        """Verify repository source tree clean/untampered state according to gate mode.
+
         Enforces:
-        1. No unstaged modifications on tracked critical paths (TRUST_BOUNDARY_PATHS).
-        2. No staged modifications on tracked critical paths (TRUST_BOUNDARY_PATHS).
-        3. No untracked Python modules or scripts in package namespaces (TRUST_BOUNDARY_PACKAGE_PREFIXES).
-        4. No unauthorized dotenv (.env) files overriding environment configurations.
-        5. No orphaned bytecode (.pyc) without corresponding source (.py).
+        1. In FROZEN_REPLICATION:
+           - No unstaged modifications on tracked critical paths (TRUST_BOUNDARY_PATHS).
+           - No staged modifications on tracked critical paths (TRUST_BOUNDARY_PATHS).
+           - No untracked Python modules or scripts in package namespaces (TRUST_BOUNDARY_PACKAGE_PREFIXES).
+           - No unauthorized dotenv (.env) files overriding environment configurations.
+           - No orphaned bytecode (.pyc) without corresponding source (.py).
+        2. In DEVELOPMENT:
+           - Audits and records unstaged, staged, and untracked files into details dictionary.
+           - Does not raise ModifiedSourceError, StagedCodeError, or UntrackedCodeError.
         """
-        # 1. Check for unauthorized environment files
-        check_environment_overrides(self.repo_root)
+        if self.gate_mode == GateMode.FROZEN_REPLICATION:
+            # 1. Check for unauthorized environment files
+            check_environment_overrides(self.repo_root)
 
-        # 2. Check bytecode hygiene
-        check_bytecode_hygiene(self.repo_root)
+            # 2. Check bytecode hygiene
+            check_bytecode_hygiene(self.repo_root)
 
-        # 3. Check for unstaged modifications to trust boundary files
-        unstaged = get_unstaged_modifications(TRUST_BOUNDARY_PATHS, self.repo_root)
-        if unstaged:
-            raise ModifiedSourceError(
-                f"Tracked critical source files have unstaged modifications: {unstaged}"
-            )
+            # 3. Check for unstaged modifications to trust boundary files
+            unstaged = get_unstaged_modifications(TRUST_BOUNDARY_PATHS, self.repo_root)
+            if unstaged:
+                raise ModifiedSourceError(
+                    f"Tracked critical source files have unstaged modifications: {unstaged}"
+                )
 
-        # 4. Check for staged modifications to trust boundary files
-        staged = get_staged_modifications(TRUST_BOUNDARY_PATHS, self.repo_root)
-        if staged:
-            raise StagedCodeError(
-                f"Tracked critical source files have staged modifications: {staged}"
-            )
+            # 4. Check for staged modifications to trust boundary files
+            staged = get_staged_modifications(TRUST_BOUNDARY_PATHS, self.repo_root)
+            if staged:
+                raise StagedCodeError(
+                    f"Tracked critical source files have staged modifications: {staged}"
+                )
 
-        # 5. Check for untracked python modules in package directories
-        untracked = get_untracked_python_files(TRUST_BOUNDARY_PACKAGE_PREFIXES, self.repo_root)
-        if untracked:
-            raise UntrackedCodeError(
-                f"Untracked Python files detected within package directories: {untracked}"
-            )
+            # 5. Check for untracked python modules in package directories
+            untracked = get_untracked_python_files(TRUST_BOUNDARY_PACKAGE_PREFIXES, self.repo_root)
+            if untracked:
+                raise UntrackedCodeError(
+                    f"Untracked Python files detected within package directories: {untracked}"
+                )
 
-        return {
-            "unstaged_count": 0,
-            "staged_count": 0,
-            "untracked_python_count": 0,
-            "dotenv_clean": True,
-            "bytecode_clean": True,
-        }
+            return {
+                "unstaged_count": 0,
+                "staged_count": 0,
+                "untracked_python_count": 0,
+                "dotenv_clean": True,
+                "bytecode_clean": True,
+                "is_dirty": False,
+            }
+        else:
+            # In DEVELOPMENT mode: inspect and record working tree state without blocking execution
+            unstaged = get_unstaged_modifications(TRUST_BOUNDARY_PATHS, self.repo_root)
+            staged = get_staged_modifications(TRUST_BOUNDARY_PATHS, self.repo_root)
+            untracked = get_untracked_python_files(TRUST_BOUNDARY_PACKAGE_PREFIXES, self.repo_root)
+            return {
+                "unstaged_count": len(unstaged),
+                "staged_count": len(staged),
+                "untracked_python_count": len(untracked),
+                "unstaged_files": unstaged,
+                "staged_files": staged,
+                "untracked_python_files": untracked,
+                "dotenv_clean": True,
+                "bytecode_clean": True,
+                "is_dirty": (len(unstaged) > 0 or len(staged) > 0 or len(untracked) > 0),
+            }
 
     def execute_preflight_check(
         self,
@@ -751,6 +845,13 @@ class EXP005ExecutionGate:
     ) -> PreflightValidationResult:
         """Run all execution gate validations before any agent or probe action."""
         result = PreflightValidationResult()
+
+        is_frozen = (self.gate_mode == GateMode.FROZEN_REPLICATION)
+        result.details["gate_mode"] = self.gate_mode.value
+        result.details["is_frozen_reproduction"] = is_frozen
+        result.details["reproducibility_status"] = (
+            "VERIFIED_FROZEN_REPLICATION" if is_frozen else "UNVERIFIED_DEVELOPMENT_BUILD"
+        )
 
         # 1. Protocol verification
         try:
@@ -778,6 +879,9 @@ class EXP005ExecutionGate:
             head_commit = self.verify_governing_revision(protocol_data)
             result.revision_valid = True
             result.details["git_head"] = head_commit
+            result.details["governing_revision"] = (
+                self.expected_baseline_revision if is_frozen else head_commit
+            )
             result.details["baseline_commit"] = self.expected_baseline_revision
             result.details["protocol_commit"] = self.protocol_commit
             result.details["execution_commit"] = self.execution_commit
@@ -801,11 +905,22 @@ class EXP005ExecutionGate:
                 integrity_info = self.verify_source_integrity()
                 result.source_integrity_valid = True
                 result.details["source_integrity"] = integrity_info
+                result.details["working_tree_dirty"] = integrity_info.get("is_dirty", False)
             except PreflightGateError as e:
                 result.errors.append(str(e))
                 raise
         else:
             result.source_integrity_valid = True
+            if self.gate_mode == GateMode.DEVELOPMENT:
+                try:
+                    unstaged = get_unstaged_modifications(TRUST_BOUNDARY_PATHS, self.repo_root)
+                    staged = get_staged_modifications(TRUST_BOUNDARY_PATHS, self.repo_root)
+                    untracked = get_untracked_python_files(TRUST_BOUNDARY_PACKAGE_PREFIXES, self.repo_root)
+                    result.details["working_tree_dirty"] = bool(unstaged or staged or untracked)
+                except Exception:
+                    result.details["working_tree_dirty"] = False
+            else:
+                result.details["working_tree_dirty"] = False
 
         # 5. Overwrite protection
         output_dir = arm_config.get("output_dir", "")

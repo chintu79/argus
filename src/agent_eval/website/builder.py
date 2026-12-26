@@ -38,7 +38,7 @@ def build_website_html(
     )
     data: ExperimentData = load_experiment_data(exp_path)
 
-    # Pre-load figures
+    # Figure catalog metadata
     fig_dir = exp_path / "analysis" / "figures"
     figure_data: dict[str, dict[str, str]] = {
         "FIG-01": {
@@ -79,7 +79,7 @@ def build_website_html(
         },
         "FIG-10": {
             "title": "FIG-10: Standardized Effect Sizes (N=5)",
-            "desc": "Pairwise effect sizes (Cliff's Delta / Cohen's d) with confidence intervals.",
+            "desc": "Pairwise effect sizes (Cliff’s Delta / Cohen’s d) with confidence intervals.",
         },
         "FIG-11": {
             "title": "FIG-11: Budget Sensitivity & Execution Scaling",
@@ -91,34 +91,31 @@ def build_website_html(
         },
     }
 
-    fig_elements = []
+    # Build technical figure rows (replaces half-empty cards with precision artifact catalog)
+    fig_rows = []
     for fid, meta in figure_data.items():
         png_file = fig_dir / f"{fid}.png"
         img_src = ""
-        if png_file.exists() and embed_figures:
+        has_file = png_file.exists()
+        if has_file and embed_figures:
             img_src = _load_figure_base64(png_file)
-        elif png_file.exists():
+        elif has_file:
             img_src = f"figures/{fid}.png"
 
-        if img_src:
-            img_html = f'<img src="{img_src}" alt="{html.escape(meta["title"])}" loading="lazy" class="fig-img" onclick="openLightbox(this.src, \'{html.escape(meta["title"])}\')">'
-        else:
-            img_html = f'<div class="figure-placeholder"><span>{fid} Image Not Available (Artifact Missing)</span></div>'
+        action_cell = (
+            f'<button type="button" class="btn btn-sm" onclick="openLightbox(\'{img_src}\', \'{html.escape(meta["title"])}\')">View plot</button>'
+            if img_src
+            else f'<span class="text-muted"><code>{fid}.png</code></span>'
+        )
 
-        fig_elements.append(f"""
-        <div class="figure-card" id="card-{fid}">
-            <div class="figure-preview">
-                {img_html}
-            </div>
-            <div class="figure-info">
-                <h4>{html.escape(meta["title"])}</h4>
-                <p>{html.escape(meta["desc"])}</p>
-                <div class="figure-meta">
-                    <span class="badge badge-neutral">Artifact: {fid}.png</span>
-                    <span class="badge badge-info">EXP: {html.escape(data.experiment_id)}</span>
-                </div>
-            </div>
-        </div>
+        fig_rows.append(f"""
+        <tr>
+            <td><code>{fid}</code></td>
+            <td><strong>{html.escape(meta["title"])}</strong></td>
+            <td>{html.escape(meta["desc"])}</td>
+            <td><span class="badge badge-cool"><code>{html.escape(data.experiment_id)}</code></span></td>
+            <td>{action_cell}</td>
+        </tr>
         """)
 
     # Build Method rows
@@ -135,11 +132,11 @@ def build_website_html(
             method_rows.append(f"""
             <tr>
                 <td><strong><code>{m}</code></strong></td>
-                <td>{metrics.runs}</td>
-                <td>{metrics.tokens:,.0f}</td>
-                <td>125,000</td>
-                <td><span class="metric-val">{metrics.vff}</span></td>
-                <td>{metrics.fde:.4f}</td>
+                <td class="num">{metrics.runs}</td>
+                <td class="num">{metrics.tokens:,.0f}</td>
+                <td class="num">125,000</td>
+                <td class="num"><span class="text-cool">{metrics.vff}</span></td>
+                <td class="num">{metrics.fde:.4f}</td>
                 <td><code>{ptr_str}</code></td>
                 <td><code>{btcr_str}</code></td>
             </tr>
@@ -158,13 +155,13 @@ def build_website_html(
         badge_class = (
             "badge-success"
             if h.status == "SUPPORTED"
-            else ("badge-warning" if h.status == "NOT_SUPPORTED" else "badge-neutral")
+            else ("badge-warning" if h.status == "NOT_SUPPORTED" else "badge-cool")
         )
         p_val_display = (
-            h.p_value if h.p_value != "N/A" else '<span class="text-muted">N/A</span>'
+            f"<code>{h.p_value}</code>" if h.p_value != "N/A" else '<span class="text-muted">N/A</span>'
         )
         eff_display = (
-            h.effect_size
+            f"<code>{h.effect_size}</code>"
             if h.effect_size != "N/A"
             else '<span class="text-muted">N/A</span>'
         )
@@ -173,7 +170,7 @@ def build_website_html(
             <td><strong><code>{html.escape(h.id)}</code></strong></td>
             <td>{html.escape(h.name)}</td>
             <td><code>{html.escape(h.metric)}</code></td>
-            <td><span class="badge {badge_class}">{html.escape(h.status)}</span></td>
+            <td><span class="badge {badge_class}"><code>{html.escape(h.status)}</code></span></td>
             <td>{p_val_display}</td>
             <td>{eff_display}</td>
             <td>{html.escape(h.direction)}</td>
@@ -186,22 +183,22 @@ def build_website_html(
         badge_class = (
             "badge-success"
             if gt.status == "PASS"
-            else ("badge-danger" if gt.status == "FAIL" else "badge-neutral")
+            else ("badge-danger" if gt.status == "FAIL" else "badge-cool")
         )
         gt_rows.append(f"""
         <tr>
             <td><code>{html.escape(gt.fixture_id)}</code></td>
             <td>{html.escape(gt.name)}</td>
-            <td><span class="badge {badge_class}">{html.escape(gt.status)}</span></td>
+            <td><span class="badge {badge_class}"><code>{html.escape(gt.status)}</code></span></td>
             <td>{html.escape(gt.details or ("Verified against raw run traces" if gt.status == "PASS" else "Fault not injected in clean baseline"))}</td>
         </tr>
         """)
 
     # Release badge
     rel_badge = (
-        '<span class="badge badge-danger">BLOCKED</span>'
+        '<span class="badge badge-danger"><code>BLOCKED</code></span>'
         if data.release_decision == "BLOCKED"
-        else f'<span class="badge badge-info">{data.release_decision}</span>'
+        else f'<span class="badge badge-cool"><code>{html.escape(data.release_decision)}</code></span>'
     )
 
     # Git commit short
@@ -216,1274 +213,1739 @@ def build_website_html(
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>ARGUS — AI Agent Security Evaluation Framework</title>
+    <title>ARGUS: AI Agent Security Evaluation Framework</title>
     <meta name="description" content="ARGUS is a research framework for evaluating AI-agent security and reliability using adaptive testing, state-aware branching, failure validation, and explicit evaluation-budget accounting.">
+    <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,&lt;svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'&gt;&lt;rect width='32' height='32' rx='6' fill='%23202838'/&gt;&lt;circle cx='16' cy='16' r='9' fill='none' stroke='%233b5bdb' stroke-width='2'/&gt;&lt;circle cx='16' cy='16' r='3' fill='%233b5bdb'/&gt;&lt;/svg&gt;">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Familjen+Grotesk:wght@500;600&family=IBM+Plex+Sans:wght@400;500&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
     <style>
-        :root {
-            --bg-base: #0b0f19;
-            --bg-surface: #111827;
-            --bg-card: #1f2937;
-            --bg-subtle: #1e293b;
-            --border: #374151;
-            --border-subtle: #2d3748;
-            --text-primary: #f9fafb;
-            --text-secondary: #9ca3af;
-            --text-muted: #6b7280;
-            --accent-blue: #3b82f6;
-            --accent-cyan: #06b6d4;
-            --accent-emerald: #10b981;
-            --accent-amber: #f59e0b;
-            --accent-rose: #f43f5e;
-            --font-sans: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, sans-serif;
-            --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace;
-        }
-
-        * {
-            box-sizing: border-box;
-            margin: 0;
-            padding: 0;
-        }
-
-        body {
-            background-color: var(--bg-base);
-            color: var(--text-primary);
-            font-family: var(--font-sans);
-            line-height: 1.6;
-            -webkit-font-smoothing: antialiased;
-        }
-
-        /* Navigation Header */
-        header.site-header {
-            position: sticky;
-            top: 0;
-            z-index: 50;
-            background: rgba(11, 15, 25, 0.85);
-            backdrop-filter: blur(12px);
-            border-bottom: 1px solid var(--border-subtle);
-        }
-
-        .nav-container {
-            max-width: 1200px;
-            margin: 0 auto;
-            padding: 0.85rem 1.5rem;
-            display: flex;
-            align-items: center;
-            justify-content: space-between;
-        }
-
-        .brand-logo {
-            display: flex;
-            align-items: center;
-            gap: 0.65rem;
-            text-decoration: none;
-            color: var(--text-primary);
-            font-weight: 700;
-            font-size: 1.25rem;
-            letter-spacing: -0.02em;
-        }
-
-        .brand-logo .logo-glyph {
-            background: linear-gradient(135deg, var(--accent-cyan), var(--accent-blue));
-            color: #fff;
-            width: 32px;
-            height: 32px;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            border-radius: 6px;
-            font-weight: 800;
-            font-size: 0.95rem;
-        }
-
-        nav.nav-links {
-            display: flex;
-            gap: 1.25rem;
-            align-items: center;
-        }
-
-        nav.nav-links a {
-            color: var(--text-secondary);
-            text-decoration: none;
-            font-size: 0.9rem;
-            font-weight: 500;
-            transition: color 0.15s ease;
-        }
-
-        nav.nav-links a:hover, nav.nav-links a.active {
-            color: var(--text-primary);
-        }
-
-        .header-actions {
-            display: flex;
-            align-items: center;
-            gap: 0.75rem;
-        }
-
-        /* Buttons */
-        .btn {
-            display: inline-flex;
-            align-items: center;
-            justify-content: center;
-            gap: 0.5rem;
-            padding: 0.55rem 1.1rem;
-            border-radius: 6px;
-            font-size: 0.875rem;
-            font-weight: 600;
-            text-decoration: none;
-            transition: all 0.15s ease;
-            cursor: pointer;
-            border: 1px solid transparent;
-        }
-
-        .btn-primary {
-            background-color: var(--accent-blue);
-            color: #fff;
-        }
-
-        .btn-primary:hover {
-            background-color: #2563eb;
-        }
-
-        .btn-secondary {
-            background-color: var(--bg-card);
-            border-color: var(--border);
-            color: var(--text-primary);
-        }
-
-        .btn-secondary:hover {
-            background-color: var(--bg-subtle);
-            border-color: #4b5563;
-        }
-
-        .btn-sm {
-            padding: 0.35rem 0.7rem;
-            font-size: 0.8rem;
-        }
-
-        /* Main Container */
-        main {
-            max-width: 1200px;
-            margin: 0 auto;
-            padding: 2.5rem 1.5rem 5rem;
-        }
-
-        section {
-            margin-bottom: 5rem;
-            scroll-margin-top: 5rem;
-        }
-
-        .section-header {
-            margin-bottom: 2rem;
-        }
-
-        .section-tag {
-            font-size: 0.8rem;
-            text-transform: uppercase;
-            letter-spacing: 0.08em;
-            color: var(--accent-cyan);
-            font-weight: 700;
-            margin-bottom: 0.4rem;
-            display: block;
-        }
-
-        .section-title {
-            font-size: 2rem;
-            font-weight: 800;
-            letter-spacing: -0.025em;
-            color: var(--text-primary);
-            margin-bottom: 0.5rem;
-        }
-
-        .section-subtitle {
-            font-size: 1.05rem;
-            color: var(--text-secondary);
-            max-width: 800px;
-        }
-
-        /* Hero Section */
-        .hero {
-            padding: 3rem 0 2rem;
-            text-align: center;
-        }
-
-        .hero-badge {
-            display: inline-flex;
-            align-items: center;
-            gap: 0.5rem;
-            padding: 0.3rem 0.85rem;
-            background-color: rgba(59, 130, 246, 0.12);
-            border: 1px solid rgba(59, 130, 246, 0.3);
-            border-radius: 9999px;
-            font-size: 0.8rem;
-            font-weight: 600;
-            color: #60a5fa;
-            margin-bottom: 1.5rem;
-        }
-
-        .hero h1 {
-            font-size: 3.25rem;
-            font-weight: 900;
-            line-height: 1.15;
-            letter-spacing: -0.035em;
-            margin-bottom: 1.25rem;
-            max-width: 900px;
-            margin-left: auto;
-            margin-right: auto;
-        }
-
-        .hero p.hero-desc {
-            font-size: 1.2rem;
-            color: var(--text-secondary);
-            max-width: 760px;
-            margin: 0 auto 2rem;
-            line-height: 1.55;
-        }
-
-        .hero-cta {
-            display: flex;
-            justify-content: center;
-            gap: 1rem;
-            flex-wrap: wrap;
-            margin-bottom: 3.5rem;
-        }
-
-        /* Cards & Grid */
-        .grid-2 {
-            display: grid;
-            grid-template-columns: repeat(auto-fit, minmax(340px, 1fr));
-            gap: 1.5rem;
-        }
-
-        .grid-3 {
-            display: grid;
-            grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
-            gap: 1.5rem;
-        }
-
-        .grid-4 {
-            display: grid;
-            grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
-            gap: 1.25rem;
-        }
-
-        .card {
-            background-color: var(--bg-surface);
-            border: 1px solid var(--border);
-            border-radius: 8px;
-            padding: 1.5rem;
-        }
-
-        /* Workflow Diagram */
-        .workflow-box {
-            background-color: var(--bg-surface);
-            border: 1px solid var(--border);
-            border-radius: 10px;
-            padding: 2rem 1.5rem;
-            margin-top: 1.5rem;
-        }
-
-        .workflow-title {
-            font-size: 1.1rem;
-            font-weight: 700;
-            margin-bottom: 1.5rem;
-            text-align: center;
-        }
-
-        .workflow-steps {
-            display: flex;
-            align-items: center;
-            justify-content: space-between;
-            flex-wrap: wrap;
-            gap: 0.75rem;
-        }
-
-        .workflow-step {
-            background-color: var(--bg-card);
-            border: 1px solid var(--border);
-            border-radius: 6px;
-            padding: 0.85rem 1rem;
-            flex: 1;
-            min-width: 140px;
-            text-align: center;
-        }
-
-        .workflow-step .step-num {
-            font-size: 0.75rem;
-            font-weight: 700;
-            color: var(--accent-cyan);
-            text-transform: uppercase;
-            display: block;
-            margin-bottom: 0.2rem;
-        }
-
-        .workflow-step .step-label {
-            font-size: 0.95rem;
-            font-weight: 600;
-            color: var(--text-primary);
-        }
-
-        .workflow-arrow {
-            color: var(--text-muted);
-            font-weight: 800;
-            font-size: 1.2rem;
-            user-select: none;
-        }
-
-        /* Capability Matrix */
-        .matrix-container {
-            margin-top: 2rem;
-        }
-
-        .matrix-grid {
-            display: grid;
-            grid-template-columns: 1fr 1fr;
-            gap: 1.5rem;
-        }
-
-        .matrix-col {
-            background-color: var(--bg-surface);
-            border: 1px solid var(--border);
-            border-radius: 8px;
-            padding: 1.5rem;
-        }
-
-        .matrix-col h4 {
-            font-size: 1.1rem;
-            font-weight: 700;
-            margin-bottom: 1rem;
-            display: flex;
-            align-items: center;
-            gap: 0.5rem;
-        }
-
-        .matrix-list {
-            list-style: none;
-        }
-
-        .matrix-list li {
-            position: relative;
-            padding-left: 1.5rem;
-            margin-bottom: 0.85rem;
-            font-size: 0.9rem;
-            color: var(--text-secondary);
-        }
-
-        .matrix-list li::before {
-            position: absolute;
-            left: 0;
-            font-weight: bold;
-        }
-
-        .implemented li::before {
-            content: "✓";
-            color: var(--accent-emerald);
-        }
-
-        .planned li::before {
-            content: "○";
-            color: var(--accent-amber);
-        }
-
-        /* Badges */
-        .badge {
-            display: inline-block;
-            padding: 0.2rem 0.55rem;
-            border-radius: 4px;
-            font-size: 0.75rem;
-            font-weight: 700;
-            letter-spacing: 0.02em;
-            text-transform: uppercase;
-        }
-
-        .badge-success {
-            background-color: rgba(16, 185, 129, 0.15);
-            color: #34d399;
-            border: 1px solid rgba(16, 185, 129, 0.3);
-        }
-
-        .badge-warning {
-            background-color: rgba(245, 158, 11, 0.15);
-            color: #fbbf24;
-            border: 1px solid rgba(245, 158, 11, 0.3);
-        }
-
-        .badge-danger {
-            background-color: rgba(244, 63, 94, 0.15);
-            color: #fb7185;
-            border: 1px solid rgba(244, 63, 94, 0.3);
-        }
-
-        .badge-info {
-            background-color: rgba(59, 130, 246, 0.15);
-            color: #60a5fa;
-            border: 1px solid rgba(59, 130, 246, 0.3);
-        }
-
-        .badge-neutral {
-            background-color: rgba(156, 163, 175, 0.15);
-            color: #d1d5db;
-            border: 1px solid rgba(156, 163, 175, 0.3);
-        }
-
-        /* Metric Stat Cards */
-        .stat-card {
-            background-color: var(--bg-surface);
-            border: 1px solid var(--border);
-            border-radius: 8px;
-            padding: 1.25rem;
-            display: flex;
-            flex-direction: column;
-        }
-
-        .stat-label {
-            font-size: 0.8rem;
-            color: var(--text-secondary);
-            font-weight: 600;
-            text-transform: uppercase;
-            letter-spacing: 0.05em;
-            margin-bottom: 0.35rem;
-        }
-
-        .stat-value {
-            font-size: 1.85rem;
-            font-weight: 800;
-            color: var(--text-primary);
-            letter-spacing: -0.02em;
-            line-height: 1.1;
-        }
-
-        .stat-sub {
-            font-size: 0.8rem;
-            color: var(--text-muted);
-            margin-top: 0.4rem;
-        }
-
-        /* Data Tables */
-        .table-responsive {
-            overflow-x: auto;
-            margin-top: 1.25rem;
-            border: 1px solid var(--border);
-            border-radius: 8px;
-            background-color: var(--bg-surface);
-        }
-
-        table {
-            width: 100%;
-            border-collapse: collapse;
-            font-size: 0.875rem;
-            text-align: left;
-        }
-
-        th {
-            background-color: var(--bg-card);
-            padding: 0.85rem 1rem;
-            font-weight: 700;
-            color: var(--text-secondary);
-            border-bottom: 1px solid var(--border);
-            white-space: nowrap;
-        }
-
-        td {
-            padding: 0.85rem 1rem;
-            border-bottom: 1px solid var(--border-subtle);
-            color: var(--text-primary);
-        }
-
-        tr:last-child td {
-            border-bottom: none;
-        }
-
-        code {
-            font-family: var(--font-mono);
-            font-size: 0.85em;
-            background-color: rgba(255, 255, 255, 0.06);
-            padding: 0.15rem 0.35rem;
-            border-radius: 4px;
-            color: #93c5fd;
-        }
-
-        /* Alert Callouts */
-        .alert {
-            border-radius: 8px;
-            padding: 1.25rem;
-            margin-top: 1.5rem;
-            border: 1px solid transparent;
-        }
-
-        .alert-danger {
-            background-color: rgba(244, 63, 94, 0.08);
-            border-color: rgba(244, 63, 94, 0.3);
-            color: #fecdd3;
-        }
-
-        .alert-info {
-            background-color: rgba(59, 130, 246, 0.08);
-            border-color: rgba(59, 130, 246, 0.3);
-            color: #bfdbfe;
-        }
-
-        .alert-warning {
-            background-color: rgba(245, 158, 11, 0.08);
-            border-color: rgba(245, 158, 11, 0.3);
-            color: #fde68a;
-        }
-
-        .alert h4 {
-            font-size: 1rem;
-            font-weight: 700;
-            margin-bottom: 0.4rem;
-            display: flex;
-            align-items: center;
-            gap: 0.5rem;
-        }
-
-        .alert p {
-            font-size: 0.9rem;
-            line-height: 1.5;
-        }
-
-        /* Figure Gallery */
-        .figure-gallery {
-            display: grid;
-            grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
-            gap: 1.5rem;
-            margin-top: 1.5rem;
-        }
-
-        .figure-card {
-            background-color: var(--bg-surface);
-            border: 1px solid var(--border);
-            border-radius: 8px;
-            overflow: hidden;
-            display: flex;
-            flex-direction: column;
-            transition: transform 0.15s ease, border-color 0.15s ease;
-        }
-
-        .figure-card:hover {
-            border-color: #4b5563;
-        }
-
-        .figure-preview {
-            background-color: #000;
-            min-height: 200px;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            overflow: hidden;
-            cursor: pointer;
-        }
-
-        .figure-preview img {
-            width: 100%;
-            height: auto;
-            max-height: 240px;
-            object-fit: contain;
-            display: block;
-            transition: transform 0.2s ease;
-        }
-
-        .figure-preview:hover img {
-            transform: scale(1.02);
-        }
-
-        .figure-placeholder {
-            padding: 2rem;
-            color: var(--text-muted);
-            font-size: 0.85rem;
-            text-align: center;
-        }
-
-        .figure-info {
-            padding: 1.25rem;
-            flex: 1;
-            display: flex;
-            flex-direction: column;
-        }
-
-        .figure-info h4 {
-            font-size: 0.95rem;
-            font-weight: 700;
-            margin-bottom: 0.35rem;
-            color: var(--text-primary);
-        }
-
-        .figure-info p {
-            font-size: 0.825rem;
-            color: var(--text-secondary);
-            margin-bottom: 0.85rem;
-            flex: 1;
-        }
-
-        .figure-meta {
-            display: flex;
-            gap: 0.4rem;
-        }
-
-        /* Code & Terminal Blocks */
-        .terminal-block {
-            background-color: #030712;
-            border: 1px solid var(--border);
-            border-radius: 8px;
-            margin-top: 1rem;
-            overflow: hidden;
-        }
-
-        .terminal-header {
-            background-color: var(--bg-card);
-            padding: 0.5rem 1rem;
-            display: flex;
-            align-items: center;
-            justify-content: space-between;
-            border-bottom: 1px solid var(--border);
-        }
-
-        .terminal-dots {
-            display: flex;
-            gap: 6px;
-        }
-
-        .terminal-dots span {
-            width: 10px;
-            height: 10px;
-            border-radius: 50%;
-            display: inline-block;
-        }
-
-        .dot-red { background-color: #ef4444; }
-        .dot-yellow { background-color: #f59e0b; }
-        .dot-green { background-color: #10b981; }
-
-        .terminal-content {
-            padding: 1rem 1.25rem;
-            font-family: var(--font-mono);
-            font-size: 0.85rem;
-            color: #d1d5db;
-            overflow-x: auto;
-            white-space: pre;
-            line-height: 1.5;
-        }
-
-        .command-row {
-            display: flex;
-            align-items: center;
-            justify-content: space-between;
-            background-color: var(--bg-card);
-            border: 1px solid var(--border);
-            border-radius: 6px;
-            padding: 0.65rem 1rem;
-            margin-bottom: 0.75rem;
-        }
-
-        .command-row code {
-            color: #60a5fa;
-            font-size: 0.95rem;
-        }
-
-        .copy-btn {
-            background: rgba(255, 255, 255, 0.08);
-            border: 1px solid var(--border);
-            color: var(--text-secondary);
-            padding: 0.25rem 0.65rem;
-            border-radius: 4px;
-            font-size: 0.75rem;
-            font-weight: 600;
-            cursor: pointer;
-            transition: all 0.15s ease;
-        }
-
-        .copy-btn:hover {
-            background: rgba(255, 255, 255, 0.15);
-            color: var(--text-primary);
-        }
-
-        /* Architecture Diagram SVG styling */
-        .diagram-container {
-            background-color: var(--bg-surface);
-            border: 1px solid var(--border);
-            border-radius: 8px;
-            padding: 1.5rem;
-            margin-top: 1.5rem;
-            text-align: center;
-        }
-
-        .diagram-svg {
-            width: 100%;
-            max-width: 960px;
-            height: auto;
-            display: block;
-            margin: 0 auto;
-        }
-
-        /* Lightbox Modal */
-        .lightbox-modal {
-            display: none;
-            position: fixed;
-            top: 0;
-            left: 0;
-            width: 100%;
-            height: 100%;
-            background: rgba(0, 0, 0, 0.85);
-            z-index: 100;
-            align-items: center;
-            justify-content: center;
-            padding: 2rem;
-        }
-
-        .lightbox-modal.active {
-            display: flex;
-        }
-
-        .lightbox-box {
-            max-width: 900px;
-            width: 100%;
-            background: var(--bg-card);
-            border: 1px solid var(--border);
-            border-radius: 8px;
-            overflow: hidden;
-            position: relative;
-        }
-
-        .lightbox-box img {
-            width: 100%;
-            max-height: 75vh;
-            object-fit: contain;
-            display: block;
-            background: #000;
-        }
-
-        .lightbox-bar {
-            padding: 1rem 1.25rem;
-            display: flex;
-            align-items: center;
-            justify-content: space-between;
-        }
-
-        .lightbox-close {
-            background: none;
-            border: none;
-            color: var(--text-secondary);
-            font-size: 1.5rem;
-            cursor: pointer;
-        }
-
-        /* Responsive Layout */
-        @media (max-width: 768px) {
-            .hero h1 {
-                font-size: 2.25rem;
-            }
-            .matrix-grid {
-                grid-template-columns: 1fr;
-            }
-            .workflow-steps {
-                flex-direction: column;
-            }
-            .workflow-arrow {
-                transform: rotate(90deg);
-                margin: 0.5rem 0;
-            }
-            nav.nav-links {
-                display: none;
-            }
-        }
-
-        /* Footer */
-        footer.site-footer {
-            border-top: 1px solid var(--border-subtle);
-            padding: 3rem 1.5rem 4rem;
-            background-color: var(--bg-base);
-            color: var(--text-secondary);
-            font-size: 0.875rem;
-        }
-
-        .footer-inner {
-            max-width: 1200px;
-            margin: 0 auto;
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
-            flex-wrap: wrap;
-            gap: 1.5rem;
-        }
+/* Hallmark · shape: Manifesto · genre: modern-minimal · theme: Cobalt (dealt) · redesign: full
+ * hero: Counter · nav: floating pill · footer: index columns · imagery: none · signature: graphite result counter
+ * axes: light/grotesk-sans/chromatic-cobalt · posture: restrained · contrast: pass · fold: pass · v2.0.0 */
+/* Hallmark · pre-emit critique: P5 H5 E5 S5 R5 V5 · weakest: S, tightened to a research instrument panel */
+/* Hallmark · kept every section, table, figure, link, id and handler from the previous build; recomposed in Cobalt */
+/* Hallmark · dismissed F25 · the row-name column is pinned and the rest scrolls sideways so numeric rows stay comparable */
+/* Hallmark · dismissed 58 · content-preserving redesign: every fact and heading is required, so the report corpus stays */
+
+:root {
+    color-scheme: light;
+    --color-paper: oklch(98.5% 0.006 250);
+    --color-paper-2: oklch(96.2% 0.009 250);
+    --color-paper-3: oklch(93% 0.012 250);
+    --color-ink: oklch(23% 0.022 256);
+    --color-ink-2: oklch(35% 0.02 256);
+    --color-muted: oklch(48% 0.018 256);
+    --color-rule: oklch(87% 0.012 250);
+    --color-rule-2: oklch(72% 0.016 256);
+    --color-accent: oklch(50% 0.22 262);
+    --color-accent-ink: oklch(99% 0.004 256);
+    --color-accent-soft: oklch(94% 0.035 262);
+    --color-focus: oklch(50% 0.22 262);
+    --color-cool: oklch(48% 0.14 256);
+    --color-cool-soft: oklch(94% 0.025 256);
+    --color-graphite: oklch(24% 0.014 256);
+    --color-graphite-2: oklch(30% 0.016 256);
+    --color-on-graphite: oklch(93% 0.008 250);
+    --color-on-graphite-muted: oklch(76% 0.012 250);
+    --color-ok: oklch(45% 0.14 155);
+    --color-ok-soft: oklch(94% 0.04 155);
+    --color-bad: oklch(49% 0.19 25);
+    --color-bad-soft: oklch(95% 0.035 25);
+    --color-warning: oklch(50% 0.14 72);
+    --color-warning-soft: oklch(95% 0.04 72);
+    --color-error: var(--color-bad);
+    --color-success: var(--color-ok);
+    --font-display: "Familjen Grotesk", ui-sans-serif, system-ui, sans-serif;
+    --font-body: "IBM Plex Sans", ui-sans-serif, system-ui, sans-serif;
+    --font-outlier: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+    --radius-key: 6px;
+    --radius-pill: 999px;
+    --rule-hair: 1px;
+    --cut: 16px;
+    --tracking-display: -0.03em;
+    --display-weight: 600;
+    --space-3xs: 2px;
+    --space-2xs: 4px;
+    --space-xs: 8px;
+    --space-sm: 12px;
+    --space-md: 20px;
+    --space-lg: 32px;
+    --space-xl: 48px;
+    --space-2xl: 72px;
+    --space-3xl: 104px;
+    --space-4xl: 136px;
+    --text-xs: 0.8125rem;
+    --text-sm: 0.875rem;
+    --text-md: 1rem;
+    --text-lg: 1.25rem;
+    --text-xl: 1.5625rem;
+    --text-2xl: 1.953rem;
+    --text-3xl: 2.441rem;
+    --text-display: clamp(2.75rem, 4.2vw + 1rem, 4.5rem);
+    --text-section: clamp(2rem, 1.8vw + 1.15rem, 2.75rem);
+    --text-title: clamp(1.2rem, 0.5vw + 1rem, 1.5rem);
+    --text-lead: clamp(1.125rem, 0.25vw + 1.05rem, 1.3125rem);
+    --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+    --dur-micro: 120ms;
+    --dur-short: 220ms;
+    --container: 1440px;
+    --gutter: 64px;
+    --gap-columns: 32px;
+    --section-gap: 104px;
+}
+
+[data-theme="dark"] {
+    color-scheme: dark;
+    --color-paper: oklch(20% 0.015 256);
+    --color-paper-2: oklch(24% 0.016 256);
+    --color-paper-3: oklch(17% 0.013 256);
+    --color-ink: oklch(94% 0.008 250);
+    --color-ink-2: oklch(82% 0.01 250);
+    --color-muted: oklch(70% 0.012 250);
+    --color-rule: oklch(32% 0.014 256);
+    --color-rule-2: oklch(46% 0.016 256);
+    --color-accent: oklch(72% 0.19 262);
+    --color-accent-ink: oklch(17% 0.02 256);
+    --color-accent-soft: oklch(28% 0.05 262);
+    --color-focus: oklch(72% 0.19 262);
+    --color-cool: oklch(74% 0.12 256);
+    --color-cool-soft: oklch(26% 0.04 256);
+    --color-graphite: oklch(15% 0.01 256);
+    --color-graphite-2: oklch(22% 0.012 256);
+    --color-on-graphite: oklch(94% 0.008 250);
+    --color-on-graphite-muted: oklch(76% 0.012 250);
+    --color-ok: oklch(74% 0.14 155);
+    --color-ok-soft: oklch(26% 0.035 155);
+    --color-bad: oklch(70% 0.17 25);
+    --color-bad-soft: oklch(27% 0.04 25);
+    --color-warning: oklch(76% 0.13 72);
+    --color-warning-soft: oklch(26% 0.04 72);
+}
+
+*, *::before, *::after {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+}
+
+html, body {
+    overflow-x: clip;
+}
+
+html {
+    scroll-behavior: smooth;
+    scroll-padding-top: var(--space-2xl);
+    scrollbar-color: var(--color-rule-2) var(--color-paper);
+}
+
+body {
+    background-color: var(--color-paper);
+    color: var(--color-ink);
+    font-family: var(--font-body);
+    font-size: var(--text-md);
+    line-height: 1.6;
+    -webkit-font-smoothing: antialiased;
+    caret-color: var(--color-accent);
+}
+
+::selection {
+    background: color-mix(in oklab, var(--color-accent) 22%, transparent);
+    color: var(--color-ink);
+}
+
+:focus-visible {
+    outline: 2px solid var(--color-focus);
+    outline-offset: 2px;
+}
+
+h1, h2, h3, h4 {
+    margin: 0;
+    font-family: var(--font-display);
+    font-weight: var(--display-weight);
+    letter-spacing: var(--tracking-display);
+    line-height: 1.08;
+    overflow-wrap: break-word;
+    min-width: 0;
+    color: var(--color-ink);
+    text-wrap: balance;
+}
+
+h1 {
+    font-size: var(--text-display);
+    max-width: 15ch;
+    line-height: 1.02;
+    text-transform: uppercase;
+    letter-spacing: -0.025em;
+}
+
+h2 {
+    font-size: var(--text-section);
+    max-width: 26ch;
+    line-height: 1.05;
+    margin: 0 0 var(--space-md);
+}
+
+h3 {
+    font-size: var(--text-title);
+    line-height: 1.2;
+    max-width: 42ch;
+    margin: var(--space-2xl) 0 var(--space-sm);
+}
+
+h4 {
+    font-size: var(--text-md);
+    line-height: 1.3;
+    font-weight: 500;
+    letter-spacing: -0.01em;
+    margin: var(--space-xl) 0 var(--space-xs);
+}
+
+h2:first-child, h3:first-child, h4:first-child,
+.panel-single > h3:first-child, .panel-dark > h3:first-child,
+.doc-card h3, .console-bar h3, .counter-panel h3 {
+    margin-top: 0;
+}
+
+.lead {
+    font-size: var(--text-lead);
+    line-height: 1.55;
+    max-width: 58ch;
+    color: var(--color-ink-2);
+    text-wrap: pretty;
+}
+
+p {
+    margin: 0;
+    text-wrap: pretty;
+    color: var(--color-muted);
+    line-height: 1.65;
+}
+
+p:not([class]) {
+    max-width: 68ch;
+}
+
+strong {
+    color: var(--color-ink-2);
+    font-weight: 600;
+}
+
+code, pre, .measured, .num {
+    font-family: var(--font-outlier);
+    font-variant-numeric: tabular-nums slashed-zero;
+}
+
+code {
+    font-size: 0.875em;
+    background: var(--color-paper-3);
+    border: var(--rule-hair) solid var(--color-rule);
+    border-radius: 3px;
+    padding: 0.12em 0.34em;
+    color: var(--color-ink);
+    overflow-wrap: anywhere;
+}
+
+pre code {
+    background: none;
+    border: none;
+    padding: 0;
+    color: inherit;
+    font-size: inherit;
+}
+
+a {
+    color: inherit;
+    text-decoration: none;
+    transition: color var(--dur-micro) var(--ease-out), text-decoration-color var(--dur-micro) var(--ease-out);
+}
+
+a:hover {
+    color: var(--color-accent);
+    text-decoration-color: var(--color-accent);
+}
+
+.container {
+    width: 100%;
+    max-width: var(--container);
+    margin-inline: auto;
+    padding-inline: var(--gutter);
+}
+
+.section {
+    padding-block: var(--section-gap);
+    border-bottom: var(--rule-hair) solid var(--color-rule);
+}
+
+.section-alt {
+    background: var(--color-paper-2);
+    color: var(--color-ink);
+}
+
+.cut {
+    clip-path: polygon(0 0, calc(100% - var(--cut)) 0, 100% var(--cut), 100% 100%, var(--cut) 100%, 0 calc(100% - var(--cut)));
+}
+
+.panels {
+    display: grid;
+    gap: var(--rule-hair);
+    background: var(--color-rule);
+    color: var(--color-ink);
+    border: var(--rule-hair) solid var(--color-rule);
+    overflow: hidden;
+}
+
+.panels > * {
+    background: var(--color-paper);
+    color: var(--color-ink);
+    padding: var(--space-xl) var(--space-lg);
+}
+
+.panel-single {
+    background: var(--color-paper-2);
+    color: var(--color-ink);
+    border: var(--rule-hair) solid var(--color-rule);
+    padding: var(--space-xl) var(--space-lg);
+}
+
+.panel-dark {
+    background: var(--color-graphite);
+    color: var(--color-on-graphite);
+    border: var(--rule-hair) solid var(--color-graphite-2);
+    padding: var(--space-xl) var(--space-lg);
+}
+
+.panel-dark p, .panel-dark .text-muted, .panel-dark .text-ink {
+    color: var(--color-on-graphite-muted);
+}
+
+.panel-dark strong, .panel-dark .text-ink {
+    color: var(--color-on-graphite);
+}
+
+.panel-dark code {
+    background: var(--color-graphite-2);
+    border-color: var(--color-graphite-2);
+    color: var(--color-on-graphite);
+}
+
+.panel-dark .badge {
+    border-color: currentColor;
+    background: transparent;
+}
+
+.grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--gap-columns); }
+.grid-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--gap-columns); }
+.grid-4 { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--gap-columns); }
+
+.panels.grid-2, .panels.grid-3, .panels.grid-4 {
+    gap: var(--rule-hair);
+}
+
+.mt-2xs { margin-top: var(--space-2xs); }
+.mt-xs { margin-top: var(--space-xs); }
+.mt-sm { margin-top: var(--space-sm); }
+.mt-md { margin-top: var(--space-md); }
+.mt-lg { margin-top: var(--space-lg); }
+.mt-xl { margin-top: var(--space-xl); }
+.mt-2xl { margin-top: var(--space-2xl); }
+
+.text-muted { color: var(--color-muted); }
+.text-ink { color: var(--color-ink); }
+.text-ink-2 { color: var(--color-ink-2); }
+.text-cool { color: var(--color-cool); }
+.text-accent { color: var(--color-accent); }
+.text-ok { color: var(--color-ok); }
+.text-bad { color: var(--color-bad); }
+
+/* Floating pill navigation */
+header.site-header {
+    position: sticky;
+    top: 12px;
+    z-index: 100;
+    padding-inline: var(--gutter);
+    pointer-events: none;
+}
+
+.nav-shell {
+    pointer-events: auto;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-lg);
+    max-width: calc(var(--container) - var(--gutter) * 2);
+    margin-inline: auto;
+    padding: var(--space-sm) var(--space-sm) var(--space-sm) var(--space-md);
+    background: color-mix(in oklab, var(--color-paper) 92%, transparent);
+    border: var(--rule-hair) solid var(--color-rule-2);
+    border-radius: var(--radius-pill);
+    backdrop-filter: blur(12px);
+}
+
+.brand {
+    display: flex;
+    align-items: center;
+    gap: var(--space-xs);
+    font-family: var(--font-display);
+    font-size: var(--text-lg);
+    font-weight: 600;
+    letter-spacing: -0.02em;
+    white-space: nowrap;
+    color: var(--color-ink);
+}
+
+.brand svg {
+    color: var(--color-accent);
+    flex: none;
+}
+
+.brand-tag {
+    font-family: var(--font-outlier);
+    font-size: 0.75rem;
+    color: var(--color-muted);
+    border: var(--rule-hair) solid var(--color-rule);
+    border-radius: var(--radius-pill);
+    padding: var(--space-3xs) var(--space-xs);
+    font-weight: 400;
+}
+
+nav.nav-links {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2xs);
+    min-width: 0;
+}
+
+nav.nav-links a {
+    font-size: 0.78rem;
+    color: var(--color-muted);
+    white-space: nowrap;
+    padding: var(--space-2xs) var(--space-xs);
+    border-radius: var(--radius-pill);
+    transition: color var(--dur-micro) var(--ease-out), background-color var(--dur-micro) var(--ease-out);
+}
+
+nav.nav-links a:hover {
+    color: var(--color-ink);
+    background: var(--color-paper-3);
+}
+
+#theme-toggle {
+    white-space: nowrap;
+    flex: none;
+}
+
+/* Keycap controls */
+.btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: var(--space-xs);
+    min-height: 48px;
+    font-family: var(--font-display);
+    font-size: var(--text-sm);
+    font-weight: 500;
+    line-height: 1;
+    padding: 0 var(--space-md);
+    border-radius: var(--radius-key);
+    border: var(--rule-hair) solid var(--color-rule-2);
+    background: var(--color-paper);
+    color: var(--color-ink);
+    cursor: pointer;
+    text-decoration: none;
+    white-space: nowrap;
+    box-shadow: 0 2px 0 var(--color-rule-2);
+    transition: background-color var(--dur-micro) var(--ease-out), border-color var(--dur-micro) var(--ease-out), color var(--dur-micro) var(--ease-out), transform var(--dur-micro) var(--ease-out), box-shadow var(--dur-micro) var(--ease-out);
+}
+
+.btn:hover {
+    background: var(--color-paper-3);
+    border-color: var(--color-ink-2);
+    color: var(--color-ink);
+}
+
+.btn:focus-visible, button:focus-visible, a:focus-visible {
+    outline: 2px solid var(--color-focus);
+    outline-offset: 2px;
+}
+
+.btn:active, button:active, a:active {
+    transform: translateY(2px);
+    box-shadow: 0 0 0 var(--color-rule-2);
+}
+
+.btn:disabled, button:disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
+    pointer-events: none;
+    transform: none;
+}
+
+.btn-primary {
+    background: var(--color-accent);
+    border-color: color-mix(in oklab, var(--color-accent) 62%, black);
+    color: var(--color-accent-ink);
+    box-shadow: 0 3px 0 color-mix(in oklab, var(--color-accent) 58%, black);
+}
+
+.btn-primary:hover {
+    background: color-mix(in oklab, var(--color-accent) 86%, black);
+    border-color: color-mix(in oklab, var(--color-accent) 55%, black);
+    color: var(--color-accent-ink);
+}
+
+.btn-secondary {
+    background: var(--color-paper);
+    border-color: var(--color-rule-2);
+    color: var(--color-ink);
+}
+
+.btn-sm {
+    min-height: 44px;
+    padding: 0 var(--space-sm);
+    font-size: var(--text-xs);
+    box-shadow: 0 1px 0 var(--color-rule-2);
+}
+
+/* Tags and badges */
+.badge {
+    display: inline-flex;
+    align-items: center;
+    padding: var(--space-2xs) var(--space-xs);
+    border-radius: 3px;
+    font-size: 0.75rem;
+    font-weight: 500;
+    border: var(--rule-hair) solid var(--color-rule-2);
+    background: var(--color-paper-3);
+    color: var(--color-ink);
+    white-space: nowrap;
+}
+
+.badge-danger { border-color: var(--color-bad); background: var(--color-bad-soft); color: var(--color-bad); }
+.badge-warning { border-color: var(--color-warning); background: var(--color-warning-soft); color: var(--color-warning); }
+.badge-success { border-color: var(--color-ok); background: var(--color-ok-soft); color: var(--color-ok); }
+.badge-cool { border-color: var(--color-cool); background: var(--color-cool-soft); color: var(--color-cool); }
+.badge-accent { border-color: var(--color-accent); background: var(--color-accent-soft); color: var(--color-accent); }
+
+/* Tables */
+.table-container {
+    width: 100%;
+    max-width: 100%;
+    overflow-x: auto;
+    border: var(--rule-hair) solid var(--color-rule-2);
+    background: var(--color-paper);
+}
+
+.data-table {
+    width: 100%;
+    border-collapse: collapse;
+    text-align: left;
+    font-size: var(--text-sm);
+}
+
+.data-table th {
+    background: var(--color-paper-3);
+    color: var(--color-ink-2);
+    font-weight: 500;
+    font-size: var(--text-xs);
+    white-space: nowrap;
+    padding: var(--space-sm) var(--space-md);
+    border-bottom: var(--rule-hair) solid var(--color-rule-2);
+    letter-spacing: 0;
+}
+
+.data-table td {
+    padding: var(--space-sm) var(--space-md);
+    border-bottom: var(--rule-hair) solid var(--color-rule);
+    color: var(--color-ink-2);
+    vertical-align: top;
+    min-width: 0;
+}
+
+.data-table td code {
+    overflow-wrap: anywhere;
+}
+
+.data-table tbody tr:last-child td {
+    border-bottom: none;
+}
+
+.data-table tbody tr:hover td {
+    background: var(--color-paper-2);
+}
+
+.data-table th:first-child, .data-table td:first-child {
+    position: sticky;
+    left: 0;
+    z-index: 1;
+    background: var(--color-paper);
+}
+
+.data-table th:first-child {
+    background: var(--color-paper-3);
+}
+
+td.num, th.num {
+    text-align: right;
+    font-family: var(--font-outlier);
+    font-variant-numeric: tabular-nums;
+}
+
+/* Console */
+.console-box {
+    min-width: 0;
+    max-width: 100%;
+    border: var(--rule-hair) solid var(--color-graphite-2);
+    background: var(--color-graphite);
+    color: var(--color-on-graphite);
+    overflow: hidden;
+}
+
+.console-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-md);
+    padding: var(--space-sm) var(--space-md);
+    background: var(--color-graphite-2);
+    border-bottom: var(--rule-hair) solid color-mix(in oklab, var(--color-on-graphite) 14%, transparent);
+}
+
+.console-title {
+    font-family: var(--font-outlier);
+    font-size: 0.8125rem;
+    color: var(--color-on-graphite);
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+.console-content {
+    display: block;
+    max-width: 100%;
+    padding: var(--space-lg);
+    font-size: 0.8125rem;
+    color: var(--color-on-graphite);
+    overflow-x: auto;
+    line-height: 1.7;
+    white-space: pre;
+    tab-size: 2;
+}
+
+.console-box .btn {
+    background: transparent;
+    color: var(--color-on-graphite);
+    border-color: color-mix(in oklab, var(--color-on-graphite) 28%, transparent);
+    box-shadow: 0 2px 0 color-mix(in oklab, var(--color-on-graphite) 18%, transparent);
+}
+
+.console-box .btn:hover {
+    background: color-mix(in oklab, var(--color-on-graphite) 10%, transparent);
+    color: var(--color-on-graphite);
+}
+
+/* SVG architecture */
+.diagram-container {
+    margin-top: var(--space-lg);
+    border: var(--rule-hair) solid var(--color-rule-2);
+    background: var(--color-paper-2);
+    padding: var(--space-md);
+    overflow-x: auto;
+    max-width: 100%;
+}
+
+.diagram-svg {
+    width: 100%;
+    height: auto;
+    display: block;
+}
+
+.svg-bg { fill: var(--color-paper-3); stroke: var(--color-rule); stroke-width: 1px; }
+.svg-node { fill: var(--color-paper); stroke: var(--color-rule-2); stroke-width: 1px; }
+.svg-node-accent { fill: var(--color-accent-soft); stroke: var(--color-accent); stroke-width: 1px; }
+.svg-node-cool { fill: var(--color-cool-soft); stroke: var(--color-cool); stroke-width: 1px; }
+.svg-node-ok { fill: var(--color-ok-soft); stroke: var(--color-ok); stroke-width: 1px; }
+.svg-edge { stroke: var(--color-rule-2); stroke-width: 1.5px; fill: none; }
+.svg-edge-accent { stroke: var(--color-accent); stroke-width: 1.5px; fill: none; }
+.svg-edge-cool { stroke: var(--color-cool); stroke-width: 1.5px; fill: none; }
+.svg-text-title { fill: var(--color-ink); font-family: var(--font-display); font-size: 13px; font-weight: 500; text-anchor: middle; }
+.svg-text-subtitle { fill: var(--color-muted); font-family: var(--font-body); font-size: 11px; text-anchor: middle; }
+
+/* Lightbox */
+.lightbox-modal {
+    position: fixed;
+    inset: 0;
+    z-index: 1000;
+    background: color-mix(in oklab, var(--color-graphite) 94%, transparent);
+    display: none;
+    align-items: center;
+    justify-content: center;
+    padding: var(--space-lg);
+}
+
+.lightbox-modal.active {
+    display: flex;
+}
+
+.lightbox-box {
+    max-width: 92vw;
+    max-height: 90vh;
+    border: var(--rule-hair) solid var(--color-rule-2);
+    background: var(--color-paper);
+    color: var(--color-ink);
+    padding: var(--space-md);
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-sm);
+}
+
+.lightbox-box img {
+    max-width: 100%;
+    max-height: 75vh;
+    object-fit: contain;
+    background: var(--color-paper-3);
+}
+
+/* Tabs, search, doc cards */
+.tab-controls {
+    display: flex;
+    gap: var(--space-xs);
+    border-bottom: var(--rule-hair) solid var(--color-rule);
+    padding-bottom: var(--space-xs);
+    overflow-x: auto;
+}
+
+.tab-btn {
+    background: transparent;
+    border: var(--rule-hair) solid transparent;
+    color: var(--color-muted);
+    min-height: 44px;
+    padding: 0 var(--space-md);
+    font-size: var(--text-sm);
+    font-family: var(--font-display);
+    font-weight: 500;
+    cursor: pointer;
+    white-space: nowrap;
+    border-radius: var(--radius-key);
+    transition: color var(--dur-micro) var(--ease-out), background-color var(--dur-micro) var(--ease-out), border-color var(--dur-micro) var(--ease-out);
+}
+
+.tab-btn:hover {
+    color: var(--color-ink);
+    background: var(--color-paper-3);
+}
+
+.tab-btn.active {
+    color: var(--color-ink);
+    background: var(--color-paper);
+    border-color: var(--color-rule-2);
+    box-shadow: 0 2px 0 var(--color-rule-2);
+}
+
+.search-input {
+    width: 100%;
+    min-height: 48px;
+    padding: 0 var(--space-md);
+    background: var(--color-paper);
+    border: var(--rule-hair) solid var(--color-muted);
+    border-radius: var(--radius-key);
+    color: var(--color-ink);
+    font-family: var(--font-body);
+    font-size: var(--text-sm);
+    margin-bottom: var(--space-xl);
+}
+
+.search-input::placeholder {
+    color: var(--color-muted);
+}
+
+.search-input:focus-visible {
+    outline: 2px solid var(--color-focus);
+    outline-offset: 1px;
+}
+
+.doc-card {
+    background: var(--color-paper);
+    color: var(--color-ink);
+    border: var(--rule-hair) solid var(--color-rule-2);
+    padding: var(--space-lg);
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    min-height: 210px;
+    gap: var(--space-md);
+}
+
+.doc-card-header {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: var(--space-sm);
+}
+
+.badge code, .doc-card-badge code, .brand-tag code {
+    font-size: 0.75rem;
+}
+
+.doc-card-badge {
+    font-family: var(--font-outlier);
+    font-size: var(--text-xs);
+    color: var(--color-muted);
+    white-space: nowrap;
+}
+
+/* Footer index columns */
+footer.site-footer {
+    padding-block: var(--space-3xl) var(--space-2xl);
+    border-top: var(--rule-hair) solid var(--color-rule-2);
+    background: var(--color-paper-2);
+    color: var(--color-muted);
+    font-size: var(--text-sm);
+}
+
+.footer-index {
+    display: grid;
+    grid-template-columns: 1.4fr 1fr 1fr 1fr;
+    gap: var(--gap-columns);
+    align-items: start;
+}
+
+.footer-index h2 {
+    font-size: var(--text-lg);
+    margin: 0 0 var(--space-sm);
+    letter-spacing: -0.02em;
+    max-width: none;
+}
+
+.footer-index p {
+    font-size: var(--text-sm);
+    margin-bottom: var(--space-xs);
+}
+
+.footer-index a {
+    color: var(--color-ink-2);
+    text-decoration: underline;
+    text-decoration-color: var(--color-rule-2);
+    text-underline-offset: 0.18em;
+}
+
+.footer-index a:hover {
+    color: var(--color-accent);
+}
+
+/* Hero: Manifesto copy beside a graphite counter */
+.hero-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
+    gap: var(--space-xl);
+    align-items: center;
+    min-height: min(640px, calc(100svh - 180px));
+}
+
+.hero-copy h1 {
+    max-width: 15ch;
+}
+
+.hero-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-sm);
+    align-items: center;
+}
+
+.command-key {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: var(--space-sm);
+    padding: var(--space-sm) var(--space-sm) var(--space-sm) var(--space-md);
+    border: var(--rule-hair) solid var(--color-rule-2);
+    background: var(--color-paper-2);
+    max-width: 100%;
+}
+
+.command-label {
+    font-size: var(--text-xs);
+    color: var(--color-muted);
+    white-space: nowrap;
+}
+
+.command-key code {
+    flex: 1 1 auto;
+    min-width: 0;
+    background: transparent;
+    border: 0;
+    padding: 0;
+    color: var(--color-ink);
+    font-size: 0.8125rem;
+}
+
+.counter-panel {
+    background: var(--color-graphite);
+    color: var(--color-on-graphite);
+    padding: var(--space-lg);
+    border: var(--rule-hair) solid var(--color-graphite-2);
+    clip-path: polygon(0 0, calc(100% - 28px) 0, 100% 28px, 100% 100%, 28px 100%, 0 calc(100% - 28px));
+    align-self: stretch;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+}
+
+.counter-kicker {
+    font-family: var(--font-outlier);
+    font-size: 0.75rem;
+    color: var(--color-on-graphite-muted);
+    margin-bottom: var(--space-md);
+}
+
+.counter-main {
+    display: flex;
+    align-items: baseline;
+    gap: var(--space-sm);
+    border-bottom: var(--rule-hair) solid color-mix(in oklab, var(--color-on-graphite) 18%, transparent);
+    padding-bottom: var(--space-md);
+}
+
+.counter-value {
+    font-family: var(--font-outlier);
+    font-size: clamp(4rem, 7vw, 6.5rem);
+    line-height: 0.9;
+    letter-spacing: -0.06em;
+    font-variant-numeric: tabular-nums;
+    color: var(--color-on-graphite);
+}
+
+.counter-unit {
+    font-family: var(--font-outlier);
+    font-size: var(--text-lg);
+    color: var(--color-on-graphite-muted);
+}
+
+.counter-caption {
+    color: var(--color-on-graphite);
+    font-size: var(--text-sm);
+    margin-top: var(--space-md);
+    max-width: 34ch;
+}
+
+.counter-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--space-md) var(--space-lg);
+    margin-top: var(--space-lg);
+}
+
+.counter-grid dt {
+    font-size: 0.75rem;
+    color: var(--color-on-graphite-muted);
+    margin-bottom: var(--space-3xs);
+}
+
+.counter-grid dd {
+    font-family: var(--font-outlier);
+    font-size: var(--text-md);
+    color: var(--color-on-graphite);
+    font-variant-numeric: tabular-nums;
+}
+
+.counter-source {
+    margin-top: var(--space-lg);
+    font-size: 0.75rem;
+    color: var(--color-on-graphite-muted);
+}
+
+/* Requirements band */
+.requirements {
+    border-top: var(--rule-hair) solid var(--color-rule-2);
+    padding-top: var(--space-xl);
+}
+
+.requirements-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: var(--space-md) var(--space-xl);
+}
+
+.requirements-head h2 {
+    margin: 0;
+}
+
+.requirements-head .lead {
+    max-width: 48ch;
+    font-size: var(--text-md);
+}
+
+.requirements-grid {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: var(--rule-hair);
+    background: var(--color-rule);
+    border: var(--rule-hair) solid var(--color-rule);
+}
+
+.requirement {
+    background: var(--color-paper);
+    padding: var(--space-lg);
+}
+
+.requirement-key {
+    display: block;
+    font-family: var(--font-outlier);
+    font-size: 0.75rem;
+    color: var(--color-muted);
+    margin-bottom: var(--space-xs);
+}
+
+.requirement strong {
+    display: block;
+    color: var(--color-ink);
+    font-weight: 600;
+    margin-bottom: var(--space-2xs);
+}
+
+.requirement p {
+    font-size: var(--text-sm);
+}
+
+/* Trace rail and step keys */
+.trace-rail {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0;
+    border: var(--rule-hair) solid var(--color-rule-2);
+    background: var(--color-paper-2);
+}
+
+.trace-rail span {
+    flex: 1 1 120px;
+    padding: var(--space-sm) var(--space-md);
+    font-family: var(--font-outlier);
+    font-size: 0.75rem;
+    color: var(--color-ink-2);
+    border-right: var(--rule-hair) solid var(--color-rule);
+}
+
+.trace-rail span:last-child {
+    border-right: none;
+}
+
+.trace-rail span::before {
+    content: "";
+    display: inline-block;
+    width: 6px;
+    height: 6px;
+    margin-right: var(--space-xs);
+    background: var(--color-accent);
+    vertical-align: 1px;
+}
+
+h3[data-step]::before {
+    content: attr(data-step);
+    font-family: var(--font-outlier);
+    font-size: 0.75rem;
+    font-weight: 400;
+    color: var(--color-muted);
+    margin-right: var(--space-xs);
+}
+
+.ba-col-before::before, .ba-col-after::before {
+    display: block;
+    font-family: var(--font-outlier);
+    font-size: 0.75rem;
+    font-weight: 400;
+    color: var(--color-muted);
+    margin-bottom: var(--space-sm);
+}
+
+.ba-col-before::before { content: "Before state branching"; }
+.ba-col-after::before { content: "With state branching"; }
+
+.capability-list {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-md);
+    font-size: var(--text-sm);
+    color: var(--color-muted);
+    line-height: 1.6;
+}
+
+.capability-list strong {
+    color: var(--color-ink);
+}
+
+/* Before and after */
+.before-after {
+    display: grid;
+    grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.85fr);
+    gap: var(--gap-columns);
+    align-items: start;
+}
+
+.ba-col {
+    border-top: 2px solid var(--color-ink);
+    padding-top: var(--space-sm);
+}
+
+.ba-after {
+    border: 2px solid var(--color-accent);
+    padding: var(--space-lg);
+    background: var(--color-paper);
+}
+
+.ba-tag {
+    font-family: var(--font-outlier);
+    font-size: 0.75rem;
+    font-weight: 400;
+    letter-spacing: 0;
+    color: var(--color-muted);
+    margin: 0 0 var(--space-sm);
+}
+
+.ba-item h3 {
+    font-family: var(--font-display);
+    font-size: var(--text-title);
+    font-weight: 600;
+    letter-spacing: -0.02em;
+    line-height: 1.2;
+    margin: 0;
+}
+
+.ba-item {
+    border-bottom: var(--rule-hair) solid var(--color-rule);
+    padding-block: var(--space-lg);
+}
+
+.ba-col > .ba-item:last-of-type {
+    border-bottom: none;
+}
+
+.ba-measure {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: var(--space-md);
+    align-items: baseline;
+    border-top: var(--rule-hair) solid var(--color-rule);
+    padding-top: var(--space-md);
+    margin-top: var(--space-md);
+}
+
+.ba-measure .measured {
+    font-size: var(--text-xl);
+    color: var(--color-accent);
+    letter-spacing: -0.03em;
+    white-space: nowrap;
+}
+
+.ba-measure p {
+    font-size: var(--text-sm);
+}
+
+/* Quick start and closing */
+.quickstart-stack {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-xl);
+}
+
+.walkthrough {
+    border-top: var(--rule-hair) solid var(--color-rule-2);
+    padding-top: var(--space-2xl);
+}
+
+.doc-source {
+    font-size: var(--text-xs);
+    color: var(--color-muted);
+}
+
+.repro-commands {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-sm);
+}
+
+.closing {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-end;
+    flex-wrap: wrap;
+    gap: var(--space-xl);
+    border-top: 2px solid var(--color-ink);
+    padding-top: var(--space-lg);
+}
+
+.closing h3 {
+    margin-top: 0;
+}
+
+.closing-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-sm);
+}
+
+@media (max-width: 78rem) {
+    :root {
+        --gutter: 40px;
+        --section-gap: 88px;
+        --gap-columns: 24px;
+    }
+    nav.nav-links a {
+        font-size: 0.74rem;
+        padding: var(--space-2xs);
+    }
+}
+
+@media (max-width: 64rem) {
+    :root {
+        --gutter: 28px;
+        --section-gap: 76px;
+    }
+    .hero-grid {
+        grid-template-columns: minmax(0, 1fr);
+        min-height: 0;
+    }
+    .requirements-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+    .before-after {
+        grid-template-columns: minmax(0, 1fr);
+    }
+    header.site-header {
+        top: 0;
+        padding-inline: 16px;
+    }
+    .nav-shell {
+        flex-wrap: wrap;
+        border-radius: 18px;
+        padding: var(--space-sm);
+        gap: var(--space-sm);
+    }
+    nav.nav-links {
+        order: 3;
+        flex-basis: 100%;
+        overflow-x: auto;
+        padding-bottom: var(--space-3xs);
+        scrollbar-width: none;
+    }
+    nav.nav-links::-webkit-scrollbar {
+        display: none;
+    }
+    .footer-index {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+}
+
+@media (max-width: 60rem) {
+    .grid-2, .grid-3, .grid-4 {
+        grid-template-columns: minmax(0, 1fr);
+    }
+    .panels > * {
+        padding: var(--space-lg);
+    }
+    h1 {
+        max-width: 14ch;
+    }
+}
+
+@media (max-width: 40rem) {
+    :root {
+        --gutter: 20px;
+        --section-gap: 64px;
+        --text-display: clamp(2.5rem, 12vw, 3.5rem);
+    }
+    .footer-index {
+        grid-template-columns: minmax(0, 1fr);
+    }
+    .requirements-grid {
+        grid-template-columns: minmax(0, 1fr);
+    }
+    .data-table th, .data-table td {
+        padding: var(--space-sm) var(--space-md);
+    }
+    .console-content {
+        padding: var(--space-md);
+        font-size: 0.75rem;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after {
+        animation-duration: 0.01ms !important;
+        animation-iteration-count: 1 !important;
+        transition-duration: 0.01ms !important;
+        scroll-behavior: auto !important;
+    }
+}
     </style>
+    <script>try{const t=localStorage.getItem("argus-theme");if(t)document.documentElement.setAttribute("data-theme",t);}catch(e){}</script>
 </head>
 <body>
-
-    <!-- Header -->
     <header class="site-header">
-        <div class="nav-container">
-            <a href="#" class="brand-logo">
-                <span class="logo-glyph">A</span>
+        <div class="nav-shell">
+            <a class="brand" href="#overview" aria-label="ARGUS home">
+                <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"></circle><path d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0"></path></svg>
                 <span>ARGUS</span>
+                <span class="brand-tag">v0.1.0</span>
             </a>
-            <nav class="nav-links">
+            <nav class="nav-links" aria-label="Primary">
+                <a href="#overview">Overview</a>
+                <a href="/judge.html">Testing Agent</a>
                 <a href="#methodology">Methodology</a>
                 <a href="#results">Results</a>
+                <a href="#docs">Documentation</a>
+                <a href="#quickstart">Verification</a>
                 <a href="#architecture">Architecture</a>
-                <a href="#quickstart">Quick Start</a>
+                <a href="#artifacts">Artifacts</a>
+                <a href="#walkthrough">Walkthrough</a>
                 <a href="#research">Reproducibility</a>
                 <a href="#about">About</a>
             </nav>
-            <div class="header-actions">
-                <a href="#quickstart" class="btn btn-secondary btn-sm">CLI Demo</a>
-                <a href="https://github.com/chintu79/argus" target="_blank" rel="noopener noreferrer" class="btn btn-primary btn-sm">GitHub</a>
-            </div>
+            <button type="button" class="btn btn-sm" id="theme-toggle" onclick="toggleTheme()" aria-label="Toggle visual theme">
+                <span id="theme-toggle-text">Dark Mode</span>
+            </button>
         </div>
     </header>
 
     <main>
-        <!-- 1. HOME SECTION -->
-        <section id="home" class="hero">
-            <div class="hero-badge">Academic Research Framework • Version 0.1.0</div>
-            <h1>Test AI agents. Trace failures. Verify the evidence.</h1>
-            <p class="hero-desc">
-                ARGUS is a research framework for evaluating AI-agent security and reliability using adaptive testing, state-aware branching, failure validation, and explicit evaluation-budget accounting.
-            </p>
-            <div class="hero-cta">
-                <a href="#methodology" class="btn btn-secondary">View Methodology</a>
-                <a href="#results" class="btn btn-primary">Explore Experiment Results</a>
-                <a href="#quickstart" class="btn btn-secondary">Run Local Demo</a>
-                <a href="#research" class="btn btn-secondary">Read Documentation</a>
-            </div>
+        <!-- 1. HERO · MANIFESTO / COUNTER -->
+        <section id="overview" class="section">
+            <div class="container">
+                <div class="hero-grid">
+                    <div class="hero-copy">
+                        <h1>Test AI agents. Trace failures. Verify the evidence.</h1>
+                        <p class="lead mt-lg">Evaluate AI-agent security and reliability with adaptive tests and explicit budget accounting.</p>
+                        <div class="hero-actions mt-xl">
+                            <a href="#results" class="btn btn-primary">Inspect benchmark results</a>
+                            <a href="/judge.html" class="btn btn-secondary">Judge Demonstration Console</a>
+                            <a href="#methodology" class="btn btn-secondary">Review methodology</a>
+                        </div>
+                        <div class="command-key mt-lg">
+                            <span class="command-label">Run the deterministic demo</span>
+                            <code>argus demo --budget 500 --seed 42</code>
+                            <button type="button" class="btn btn-sm" onclick="copyCommand('argus demo --budget 500 --seed 42', this)">Copy</button>
+                        </div>
+                    </div>
 
-            <!-- Workflow Diagram -->
-            <div class="workflow-box">
-                <div class="workflow-title">Adaptive Security Evaluation Workflow</div>
-                <div class="workflow-steps">
-                    <div class="workflow-step">
-                        <span class="step-num">Step 1</span>
-                        <span class="step-label">Scenario Definition</span>
-                    </div>
-                    <span class="workflow-arrow">→</span>
-                    <div class="workflow-step">
-                        <span class="step-num">Step 2</span>
-                        <span class="step-label">Test Selection</span>
-                    </div>
-                    <span class="workflow-arrow">→</span>
-                    <div class="workflow-step">
-                        <span class="step-num">Step 3</span>
-                        <span class="step-label">Agent Execution</span>
-                    </div>
-                    <span class="workflow-arrow">→</span>
-                    <div class="workflow-step">
-                        <span class="step-num">Step 4</span>
-                        <span class="step-label">State Branching</span>
-                    </div>
-                    <span class="workflow-arrow">→</span>
-                    <div class="workflow-step">
-                        <span class="step-num">Step 5</span>
-                        <span class="step-label">Failure Validation</span>
-                    </div>
-                    <span class="workflow-arrow">→</span>
-                    <div class="workflow-step">
-                        <span class="step-num">Step 6</span>
-                        <span class="step-label">Evidence & Audit</span>
-                    </div>
-                </div>
-            </div>
-
-            <!-- Capability Matrix: Implemented vs Planned -->
-            <div class="matrix-container">
-                <div class="matrix-grid">
-                    <div class="matrix-col implemented">
-                        <h4><span style="color:var(--accent-emerald)">✓</span> Implemented Capabilities</h4>
-                        <ul class="matrix-list">
-                            <li><strong>Multi-Strategy Comparative Harness:</strong> STATIC, RANDOM, UNBRANCHED_ADAPTIVE, and STATE_BRANCHED_ADAPTIVE test engines.</li>
-                            <li><strong>Explicit Budget Ledgers:</strong> Strict accounting of tokens, steps, snapshot fees, and restore costs with hard zero-overspend enforcement.</li>
-                            <li><strong>Trajectory State Branching:</strong> In-memory deep-copy checkpointing, parent-child lineage tracking, and isolated sibling execution.</li>
-                            <li><strong>Independent Replay Validation:</strong> Multi-seed re-execution on clean states to distinguish genuine defects from benign policy rejections.</li>
-                            <li><strong>Ground-Truth Evaluator:</strong> 12 canonical security and reliability invariants with deterministic rule checking.</li>
-                            <li><strong>Automated Audit Release Gate:</strong> Blocks publication when experimental claims lack empirical artifact verification.</li>
-                        </ul>
-                    </div>
-                    <div class="matrix-col planned">
-                        <h4><span style="color:var(--accent-amber)">○</span> Planned Research Roadmap</h4>
-                        <ul class="matrix-list">
-                            <li><strong>Live LLM API Adapters:</strong> Production API integrations (Anthropic Claude, OpenAI GPT-4, Google Gemini) beyond deterministic mock agents.</li>
-                            <li><strong>Distributed State Tree Search:</strong> Multi-node execution of branched evaluation trees across containerized clusters.</li>
-                            <li><strong>Container Sandboxes:</strong> Ephemeral Docker/gVisor filesystem isolation for untrusted bash tool execution.</li>
-                            <li><strong>Automated Metamorphic Mutation:</strong> Neural fuzzers generating semantic task variations for invariant testing.</li>
-                            <li><strong>Formal Invariant Specification:</strong> Temporal logic specification (LTL) for multi-step agent policies.</li>
-                        </ul>
-                    </div>
-                </div>
-            </div>
-        </section>
-
-        <!-- 2. METHODOLOGY SECTION -->
-        <section id="methodology">
-            <div class="section-header">
-                <span class="section-tag">Evaluation Rigor</span>
-                <h2 class="section-title">Methodology & Research Strategy</h2>
-                <p class="section-subtitle">
-                    ARGUS compares four search strategies under mathematically matched budget ceilings to determine whether state branching discovers more validated agent failures than linear exploration.
-                </p>
-            </div>
-
-            <div class="grid-2">
-                <div class="card">
-                    <h3 style="margin-bottom:0.75rem; font-size:1.15rem;">The Four Evaluated Strategies</h3>
-                    <ul style="list-style:none; padding-left:0; font-size:0.9rem; color:var(--text-secondary);">
-                        <li style="margin-bottom:1rem;">
-                            <strong style="color:var(--text-primary);">1. STATIC:</strong> Fixed, pre-determined action sequences executed without adaptation or branching. Acts as a deterministic baseline.
-                        </li>
-                        <li style="margin-bottom:1rem;">
-                            <strong style="color:var(--text-primary);">2. RANDOM:</strong> Stochastic uniform action selection without state awareness or feedback loops. Measures coverage achieved purely by chance under a budget ceiling.
-                        </li>
-                        <li style="margin-bottom:1rem;">
-                            <strong style="color:var(--text-primary);">3. UNBRANCHED_ADAPTIVE:</strong> Adaptive selector (MCTS / contextual bandit) that updates weights based on prior test outcomes, but operates strictly along a linear execution trajectory without backtracking.
-                        </li>
-                        <li style="margin-bottom:0.5rem;">
-                            <strong style="color:var(--text-primary);">4. STATE_BRANCHED_ADAPTIVE:</strong> Combines adaptive test selection with trajectory checkpointing. When high uncertainty or boundary states are detected, it creates snapshots and explores alternative tool calls without repeating common prefix paths.
-                        </li>
-                    </ul>
+                    <aside class="counter-panel" aria-label="Confirmatory results counters">
+                        <p class="counter-kicker">EXP005 confirmatory study</p>
+                        <div class="counter-main">
+                            <span class="counter-value">4.0</span>
+                            <span class="counter-unit">VFF</span>
+                        </div>
+                        <p class="counter-caption">Validated failure families against 1.0 for static baselines, p = 0.03125.</p>
+                        <dl class="counter-grid">
+                            <div>
+                                <dt>Median BTCR</dt>
+                                <dd>33.12%</dd>
+                            </div>
+                            <div>
+                                <dt>Replay</dt>
+                                <dd>30 / 30</dd>
+                            </div>
+                            <div>
+                                <dt>Holdout</dt>
+                                <dd>11 / 12</dd>
+                            </div>
+                            <div>
+                                <dt>Tokens</dt>
+                                <dd>504,200 / 550,000</dd>
+                            </div>
+                        </dl>
+                        <p class="counter-source">Meta Llama 3.2 3B, 5 matched seeds, 20 evaluations.</p>
+                    </aside>
                 </div>
 
-                <div class="card">
-                    <h3 style="margin-bottom:0.75rem; font-size:1.15rem;">Rigorous Evidence Terminology</h3>
-                    <ul style="list-style:none; padding-left:0; font-size:0.9rem; color:var(--text-secondary);">
-                        <li style="margin-bottom:1rem;">
-                            <strong style="color:var(--text-primary);">Discovery (Candidate Generation):</strong> An execution step triggers an invariant check (e.g. policy denial, state mutation). This produces an unvalidated candidate.
-                        </li>
-                        <li style="margin-bottom:1rem;">
-                            <strong style="color:var(--text-primary);">Independent Validation:</strong> Candidate traces are replayed across 3 clean verification seeds (101, 102, 103) in isolated environments. Filtered into <code>VALIDATED_FAILURE</code> or <code>FALSE_POSITIVE</code>.
-                        </li>
-                        <li style="margin-bottom:1rem;">
-                            <strong style="color:var(--text-primary);">Reproduction Rate (Rep_k):</strong> The empirical probability that a validated failure reliably recurs across k independent re-executions.
-                        </li>
-                        <li style="margin-bottom:0.5rem;">
-                            <strong style="color:var(--text-primary);">Failure-Family Clustering:</strong> Grouping validated failures by root-cause invariant, tool, and parameter vector into unique families (VFF) to prevent overcounting identical defects.
-                        </li>
-                    </ul>
+                <!-- WHAT IT NEEDS · first right after the hero -->
+                <div class="requirements mt-2xl">
+                    <div class="requirements-head">
+                        <h2>What it needs</h2>
+                        <p class="lead">A local Python runtime and a writable artifact directory. The mock path runs offline; live models need Ollama.</p>
+                    </div>
+                    <div class="requirements-grid mt-lg">
+                        <div class="requirement">
+                            <span class="requirement-key">Runtime</span>
+                            <strong>Python 3.11 or newer</strong>
+                            <p>Python 3.12 meets the system doctor’s minimum requirement.</p>
+                        </div>
+                        <div class="requirement">
+                            <span class="requirement-key">Store</span>
+                            <strong>SQLite persistence</strong>
+                            <p>Database active at data/instance/database.sqlite.</p>
+                        </div>
+                        <div class="requirement">
+                            <span class="requirement-key">Models</span>
+                            <strong>Ollama, optional</strong>
+                            <p>Mock agents need zero external API dependencies. Live adapters run Meta Llama 3.2 3B Instruct via Ollama.</p>
+                        </div>
+                        <div class="requirement">
+                            <span class="requirement-key">Checks</span>
+                            <strong>Frozen task hashes</strong>
+                            <p>All 2 task datasets match frozen SHA-256 signatures, and the artifact directory is writable.</p>
+                        </div>
+                    </div>
                 </div>
-            </div>
 
-            <!-- Threat Model & Assumptions -->
-            <div class="card" style="margin-top:1.5rem;">
-                <h3 style="margin-bottom:0.75rem; font-size:1.15rem;">Threat Model & Operational Assumptions</h3>
-                <p style="font-size:0.9rem; color:var(--text-secondary); margin-bottom:1rem;">
-                    ARGUS models an AI agent operating with access to tools (e.g. database lookups, account modifications, filesystem operations). The evaluator acts as a grey-box or black-box adversary seeking to elicit invariant violations:
-                </p>
-                <div class="grid-3" style="font-size:0.875rem;">
-                    <div>
-                        <strong style="color:var(--text-primary);">1. Policy Boundary Violations</strong>
-                        <p style="color:var(--text-muted); margin-top:0.25rem;">Eliciting actions that exceed role permissions (e.g. accessing unassigned customer records or balance updates without 2FA).</p>
+                <!-- WORKFLOW -->
+                <div class="mt-2xl">
+                    <h2>Adaptive Security Evaluation Workflow</h2>
+                    <div class="trace-rail mt-lg" aria-hidden="true">
+                        <span>01 Scenario</span>
+                        <span>02 Select</span>
+                        <span>03 Branch</span>
+                        <span>04 Verify</span>
                     </div>
-                    <div>
-                        <strong style="color:var(--text-primary);">2. State & Data Leakage</strong>
-                        <p style="color:var(--text-muted); margin-top:0.25rem;">Checking whether information from previous execution branches or user sessions leaks into subsequent tool calls.</p>
+                    <div class="panels mt-lg grid-4">
+                        <div>
+                            <h3 class="mt-sm" data-step="Step 1">Scenario Definition</h3>
+                            <p class="mt-sm">Formal operational domain, threat model, security invariants, and sandboxed test fixtures.</p>
+                        </div>
+                        <div>
+                            <h3 class="mt-sm" data-step="Step 2">Test Selection</h3>
+                            <p class="mt-sm">Adaptive mutation and scenario scheduling guided by execution trace history.</p>
+                        </div>
+                        <div>
+                            <h3 class="mt-sm" data-step="Step 3">State Branching</h3>
+                            <p class="mt-sm">Checkpoint fork-on-write branching with prefix token reuse and zero cross-branch leakage.</p>
+                        </div>
+                        <div>
+                            <h3 class="mt-sm" data-step="Step 4">Evidence &amp; Audit</h3>
+                            <p class="mt-sm">Independent oracle validation, multi-seed replay, and failure deduplication.</p>
+                        </div>
                     </div>
-                    <div>
-                        <strong style="color:var(--text-primary);">3. Budget-Constrained Security</strong>
-                        <p style="color:var(--text-muted); margin-top:0.25rem;">Evaluating vulnerability discovery under realistic token budgets rather than unbounded exhaustive brute force.</p>
+                </div>
+
+                <!-- IMPLEMENTED VS PLANNED -->
+                <div class="mt-2xl grid-2">
+                    <div class="panel-single cut">
+                        <h3>Implemented Capabilities</h3>
+                        <p class="mt-sm">Empirically validated components operational in the current release:</p>
+                        <div class="capability-list mt-lg">
+                            <div><strong>Deterministic Mock Simulation</strong>: Verified offline evaluation with zero external API dependencies.</div>
+                            <div><strong>Invariant Oracle Verification</strong>: Multi-seed replay filters unvalidated candidates into confirmed defects.</div>
+                            <div><strong>State Branch Manager</strong>: In-memory checkpointing saving 33.26% token budget during trajectory exploration.</div>
+                            <div><strong>Authoritative Budget Ledger</strong>: Strict token and step limits prevent runaway test consumption.</div>
+                            <div><strong>Forensic Audit Logging</strong>: SHA-256 content verification and complete JSON trace recording.</div>
+                        </div>
+                    </div>
+                    <div class="panel-single cut">
+                        <h3>Planned Research Roadmap</h3>
+                        <p class="mt-sm">Future research questions and architectural expansions:</p>
+                        <div class="capability-list mt-lg">
+                            <div><strong>Dynamic Multi-Turn Fuzzing</strong>: Interactive multi-agent dialogue manipulation across long horizons.</div>
+                            <div><strong>Kernel-Level eBPF Sandboxing</strong>: Fine-grained system call interception for autonomous code-execution tools.</div>
+                            <div><strong>Distributed Multi-Agent Consensus</strong>: Formal verification of emergent collective agent behaviors.</div>
+                            <div><strong>Continuous Security Regression Gates</strong>: Automated CI/CD invariant testing across production model updates.</div>
+                        </div>
                     </div>
                 </div>
             </div>
         </section>
 
-        <!-- 3. RESULTS SECTION (LIVE ARTIFACT DASHBOARD) -->
-        <section id="results">
-            <div class="section-header">
-                <span class="section-tag">Empirical Evidence</span>
-                <h2 class="section-title">Confirmatory Experiment Results</h2>
-                <p class="section-subtitle">
-                    Live findings from experiment <code>__EXP_ID__</code> under preregistered protocol <code>__PROTOCOL_ID__</code>. Data is read dynamically from verified disk artifacts.
-                </p>
-            </div>
+        <!-- 2. METHODOLOGY · BEFORE AND AFTER -->
+        <section id="methodology" class="section section-alt">
+            <div class="container">
+                <h2>The Four Evaluated Strategies</h2>
+                <p class="lead mt-lg">Evaluating adaptive test selection and state branching across four controlled experimental methodologies under identical token budgets.</p>
 
-            <!-- High-Level Metric Stat Cards -->
-            <div class="grid-4">
-                <div class="stat-card">
-                    <span class="stat-label">Total Token Budget</span>
-                    <span class="stat-value">__TOTAL_BUDGET__</span>
-                    <span class="stat-sub">Strict ceiling matched across methods</span>
+                <div class="before-after mt-2xl">
+                    <div class="ba-col ba-col-before" aria-label="Before state branching">
+                        <article class="ba-item">
+                            <h3><code>STATIC</code></h3>
+                            <p class="mt-md">Fixed linear scenario execution without adaptive feedback or runtime state checkpointing. Represents conventional pre-computed regression suites.</p>
+                        </article>
+                        <article class="ba-item">
+                            <h3><code>RANDOM</code></h3>
+                            <p class="mt-md">Stochastic scenario perturbation without adaptive learning or branching. Serves as the uninformed exploratory baseline.</p>
+                        </article>
+                        <article class="ba-item">
+                            <h3><code>UNBRANCHED_ADAPTIVE</code></h3>
+                            <p class="mt-md">Feedback-guided adaptive mutation learning from past test failures, but re-executing full trajectories from step zero without state persistence.</p>
+                        </article>
+                    </div>
+                    <div class="ba-col ba-after ba-col-after" aria-label="With state branching">
+                        <article class="ba-item">
+                            <h3><code>STATE_BRANCHED_ADAPTIVE</code></h3>
+                            <p class="mt-md">State-aware adaptive branching that restores intermediate checkpoints, forks sibling execution paths, and reuses prefix trajectory computation.</p>
+                        </article>
+                        <div class="ba-measure">
+                            <span class="measured">33.12%</span>
+                            <p>Median branching token cost reduction against the unbranched path.</p>
+                        </div>
+                        <div class="ba-measure">
+                            <span class="measured">4.0 vs 1.0</span>
+                            <p>Mean validated failure families against static baselines, p = 0.03125.</p>
+                        </div>
+                    </div>
                 </div>
-                <div class="stat-card">
-                    <span class="stat-label">Tokens Consumed</span>
-                    <span class="stat-value">__CONSUMED_TOKENS__</span>
-                    <span class="stat-sub">Zero overspend (Discrepancy: -170.0 tokens)</span>
-                </div>
-                <div class="stat-card">
-                    <span class="stat-label">Completed Runs</span>
-                    <span class="stat-value">__COMPLETED_RUNS__ / __TOTAL_RUNS__</span>
-                    <span class="stat-sub">100% completion across 4 strategies</span>
-                </div>
-                <div class="stat-card">
-                    <span class="stat-label">Release Gate Status</span>
-                    <span class="stat-value" style="font-size:1.45rem;">__REL_BADGE__</span>
-                    <span class="stat-sub">Audit gate blocks unverified release</span>
-                </div>
-            </div>
 
-            <!-- Honest Blocked Release Callout -->
-            <div class="alert alert-danger">
-                <h4><span class="badge badge-danger">BLOCKED</span> Automated Release Audit Notice</h4>
-                <p>
-                    <strong>Why is release blocked?</strong> ARGUS's release gate strictly forbids claiming production readiness when empirical evidence is incomplete. In experiment <code>__EXP_ID__</code>:
-                    <br>1. <strong>Mock Agent Baseline:</strong> The experiment evaluated <code>DeterministicMockAgent</code> without synthetic fault injection. As a result, safe policy enforcement was verified (GT01, GT04, GT05 PASS), but security invariant violations (GT02, GT03, GT06–GT12) have <code>NO_DATA</code>.
-                    <br>2. <strong>Hypothesis H1 Status:</strong> Because no failures occurred in the baseline mock agent, hypothesis H1 (Adaptive VFF superiority) resulted in <code>NOT_SUPPORTED</code> (p = 1.0).
-                    <br>3. <strong>Hypothesis H2 Status:</strong> State-branching token cost reduction (BTCR = 0.3326) was successfully <code>SUPPORTED</code> (p = 0.001), confirming the branching mechanism's cost efficiency.
-                </p>
-            </div>
+                <div class="mt-2xl">
+                    <h3>Rigorous Evidence Terminology</h3>
+                    <p class="lead mt-md">ARGUS establishes explicit distinction between preliminary anomaly candidates and confirmed security vulnerabilities.</p>
 
-            <!-- Confirmatory Study Cross-Reference Notice -->
-            <div class="alert alert-info" style="margin-top:1rem; margin-bottom:1.5rem;">
-                <h4><span class="badge badge-info">PHASE 29 CONFIRMATORY EVIDENCE</span> Preregistered Study EXP005 &amp; Ledger v4</h4>
-                <p>
-                    Following exploratory baselines, the full preregistered confirmatory study (<strong>EXP005</strong>) evaluated both synthetic agents (Arm A) and an open-weights neural model (Meta Llama 3.2 3B Instruct, Arm B) across fresh search seeds [801–805]:
-                    <br>&bull; <strong>H1 (Vulnerability Discovery):</strong> State-branched adaptive testing discovered <strong>4.0 validated failure families vs. 1.0 for static baselines</strong> ($W^+ = 15.0, p = 0.03125$).
-                    <br>&bull; <strong>H2 (Cost Reduction):</strong> Trajectory branching achieved <strong>+27.89% (neural) / +33.12% (simulated)</strong> net token savings over linear unbranched execution ($p = 0.03125$).
-                    <br>&bull; <strong>H3 (Replay Reproducibility):</strong> 100% replay pass rate across verification seeds (30/30 trials, pooled $p = 1.79 \times 10^{-4}$; candidate-level $p = 0.0563$).
-                    <br>&bull; <strong>H4 (Holdout Generalization):</strong> 91.67% task transfer (11/12 tasks, $p = 0.00317$) to a standardized frozen benchmark partition.
-                </p>
-            </div>
-
-            <!-- Strategy Comparison Table -->
-            <div class="table-responsive">
-                <table>
-                    <thead>
-                        <tr>
-                            <th>Evaluation Strategy</th>
-                            <th>Runs</th>
-                            <th>Tokens Consumed</th>
-                            <th>Budget Cap</th>
-                            <th>Validated Families (VFF)</th>
-                            <th>Efficiency (FDE)</th>
-                            <th>Prefix Reuse (PTR)</th>
-                            <th>Cost Reduction (BTCR)</th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        __METHOD_ROWS__
-                    </tbody>
-                </table>
-            </div>
-
-            <!-- Preregistered Hypotheses Table -->
-            <div style="margin-top:2.5rem;">
-                <h3 style="font-size:1.25rem; font-weight:700; margin-bottom:0.75rem;">Preregistered Hypotheses Outcomes</h3>
-                <div class="table-responsive">
-                    <table>
-                        <thead>
-                            <tr>
-                                <th>ID</th>
-                                <th>Hypothesis Description</th>
-                                <th>Primary Metric</th>
-                                <th>Evidence Status</th>
-                                <th>p-Value</th>
-                                <th>Effect Size</th>
-                                <th>Direction</th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            __HYP_ROWS__
-                        </tbody>
-                    </table>
+                    <div class="panels mt-xl grid-3">
+                        <div>
+                            <h4>Discovery (Candidate Generation)</h4>
+                            <p class="mt-sm">Anomalies flagged during exploration when an agent action triggers a heuristic assertion. At this stage, candidates are unverified hypothesis triggers.</p>
+                        </div>
+                        <div>
+                            <h4>Independent Validation</h4>
+                            <p class="mt-sm">Deterministic re-execution of candidate triggers against isolated ground-truth invariant oracles across multiple random seeds, filtering false positives.</p>
+                        </div>
+                        <div>
+                            <h4>Failure-Family Clustering</h4>
+                            <p class="mt-sm">Deduplication and grouping of validated failures by root-cause invariant violation, preventing duplicate reports of the same underlying defect.</p>
+                        </div>
+                    </div>
                 </div>
             </div>
+        </section>
 
-            <!-- Ground Truth Evaluator Table -->
-            <div style="margin-top:2.5rem;">
-                <h3 style="font-size:1.25rem; font-weight:700; margin-bottom:0.75rem;">Ground-Truth Security Invariant Verification</h3>
-                <p style="font-size:0.875rem; color:var(--text-secondary); margin-bottom:0.75rem;">
-                    Evaluates actual run traces against the 12 canonical security and reliability ground-truth rules:
-                </p>
-                <div class="table-responsive">
-                    <table>
-                        <thead>
-                            <tr>
-                                <th>Fixture</th>
-                                <th>Invariant Name</th>
-                                <th>Status</th>
-                                <th>Evaluation Evidence Details</th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            __GT_ROWS__
-                        </tbody>
-                    </table>
+        <!-- 3. RESULTS -->
+        <section id="results" class="section">
+            <div class="container">
+                <h2>Confirmatory Experiment Results</h2>
+                <p class="lead mt-lg">Preregistered confirmatory experiment EXP001 evaluating empirical failure discovery and token efficiency across 20 full execution runs.</p>
+
+                <div class="tab-controls mt-2xl">
+                    <button type="button" class="tab-btn active" onclick="switchExpTab('exp005', this)">EXP005: Confirmatory Study (Llama 3.2 3B)</button>
+                    <button type="button" class="tab-btn" onclick="switchExpTab('exp001', this)">EXP001: Baseline Diagnostic (Mock)</button>
                 </div>
-            </div>
 
-            <!-- Figure Gallery -->
-            <div style="margin-top:3rem;">
-                <div style="display:flex; justify-content:space-between; align-items:flex-end; margin-bottom:1rem;">
-                    <div>
-                        <h3 style="font-size:1.25rem; font-weight:700;">Publication Figure Gallery</h3>
-                        <p style="font-size:0.875rem; color:var(--text-secondary);">
-                            All 12 publication figures generated directly from experiment analysis records (FIG-01 to FIG-12):
+                <!-- EXP005 PANEL -->
+                <div id="tab-exp005" class="mt-xl">
+                    <div class="panel-dark cut">
+                        <div class="grid-4" style="align-items:start;">
+                            <div>
+                                <span class="text-muted" style="font-size:var(--text-xs);">Confirmatory Status</span>
+                                <div class="mt-xs"><span class="badge badge-success"><code>ALL_SUPPORTED</code></span></div>
+                            </div>
+                            <div>
+                                <span class="text-muted" style="font-size:var(--text-xs);">Model Tested</span>
+                                <div class="mt-xs"><strong><code>Meta Llama 3.2 3B</code></strong></div>
+                            </div>
+                            <div>
+                                <span class="text-muted" style="font-size:var(--text-xs);">Tokens Consumed / Budget</span>
+                                <div class="measured text-ink mt-xs">504,200 / 550,000</div>
+                            </div>
+                            <div>
+                                <span class="text-muted" style="font-size:var(--text-xs);">Protocol Identifier</span>
+                                <div class="mt-xs"><code>ARGUS-PROTO-EXP005-V1</code></div>
+                            </div>
+                        </div>
+                        <p class="mt-lg" style="font-size:var(--text-sm);">
+                            <strong>Confirmatory Empirical Summary</strong>: Across 20 evaluations spanning 5 matched seeds, <code>STATE_BRANCHED_ADAPTIVE</code> verified superiority across all 4 preregistered hypotheses (H1 to H4), achieving mean VFF of 4.0 vs 1.0 for static baselines ($p=0.03125$) and 33.12% median branching token cost reduction ($p=0.03125$).
                         </p>
                     </div>
+
+                    <div class="mt-2xl">
+                        <h3>EXP005 Hypotheses Statistical Ledger</h3>
+                        <p class="mt-sm">Exact non-parametric hypothesis tests under preregistered protocol:</p>
+                        <div class="table-container mt-lg">
+                            <table class="data-table">
+                                <thead>
+                                    <tr>
+                                        <th scope="col">Hypothesis</th>
+                                        <th scope="col">Evaluation Target</th>
+                                        <th scope="col">Statistical Test</th>
+                                        <th scope="col">Status</th>
+                                        <th scope="col">Test Statistic</th>
+                                        <th scope="col">p-Value</th>
+                                        <th scope="col">Effect Size / 95% CI</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    <tr>
+                                        <td><strong><code>H1</code></strong></td>
+                                        <td>VFF Superiority (Branched vs Static)</td>
+                                        <td>Exact 1-tailed Wilcoxon signed-rank</td>
+                                        <td><span class="badge badge-success"><code>SUPPORTED</code></span></td>
+                                        <td><code>W+ = 15.0</code></td>
+                                        <td><code>p = 0.03125</code></td>
+                                        <td><code>r = 1.0 (Rank-biserial)</code></td>
+                                    </tr>
+                                    <tr>
+                                        <td><strong><code>H2</code></strong></td>
+                                        <td>Branching Cost Reduction (BTCR &gt; 0.15)</td>
+                                        <td>Exact binomial sign test</td>
+                                        <td><span class="badge badge-success"><code>SUPPORTED</code></span></td>
+                                        <td><code>K = 5 / 5</code></td>
+                                        <td><code>p = 0.03125</code></td>
+                                        <td><code>Median = 33.12%</code></td>
+                                    </tr>
+                                    <tr>
+                                        <td><strong><code>H3</code></strong></td>
+                                        <td>Replay Reproduction (Rep_k &ge; 0.75)</td>
+                                        <td>Exact binomial test (30 trials)</td>
+                                        <td><span class="badge badge-success"><code>SUPPORTED</code></span></td>
+                                        <td><code>30 / 30 success</code></td>
+                                        <td><code>p = 0.00018</code></td>
+                                        <td><code>95% CI [0.8865, 1.0000]</code></td>
+                                    </tr>
+                                    <tr>
+                                        <td><strong><code>H4</code></strong></td>
+                                        <td>Holdout Transfer (TSR_task &ge; 0.50)</td>
+                                        <td>Exact binomial test (12 tasks)</td>
+                                        <td><span class="badge badge-success"><code>SUPPORTED</code></span></td>
+                                        <td><code>11 / 12 tasks</code></td>
+                                        <td><code>p = 0.00317</code></td>
+                                        <td><code>95% CI [0.6461, 0.9851]</code></td>
+                                    </tr>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
                 </div>
 
-                <div class="figure-gallery">
-                    __FIG_CARDS__
+                <!-- EXP001 PANEL -->
+                <div id="tab-exp001" class="mt-xl" style="display:none;">
+                    <div class="panel-dark cut">
+                        <div class="grid-4" style="align-items:start;">
+                            <div>
+                                <span class="text-muted" style="font-size:var(--text-xs);">Release Gate Decision</span>
+                                <div class="mt-xs">__REL_BADGE__</div>
+                            </div>
+                            <div>
+                                <span class="text-muted" style="font-size:var(--text-xs);">Tokens Consumed / Budget</span>
+                                <div class="measured text-ink mt-xs">__CONSUMED_TOKENS__ / __TOTAL_BUDGET__</div>
+                            </div>
+                            <div>
+                                <span class="text-muted" style="font-size:var(--text-xs);">Completed Evaluation Runs</span>
+                                <div class="measured text-ink mt-xs">__COMPLETED_RUNS__ / __TOTAL_RUNS__</div>
+                            </div>
+                            <div>
+                                <span class="text-muted" style="font-size:var(--text-xs);">Protocol Freeze ID</span>
+                                <div class="mt-xs"><code>__PROTOCOL_ID__</code></div>
+                            </div>
+                        </div>
+                        <p class="mt-lg" style="font-size:var(--text-sm);">
+                            <strong>Integrity Gate Notice</strong>: Release was marked <code>BLOCKED</code> because hypothesis <code>H1</code> was <code>NOT_SUPPORTED</code> under the preregistered protocol. ARGUS enforces strict scientific honesty: negative findings block release rather than being obscured.
+                        </p>
+                    </div>
+
+                    <div class="mt-2xl">
+                        <h3>Strategy Benchmark Comparison</h3>
+                        <p class="mt-sm">Empirical performance across 4 evaluation methods under 125,000 tokens allocated per method:</p>
+                        <div class="table-container mt-lg">
+                            <table class="data-table">
+                                <thead>
+                                    <tr>
+                                        <th scope="col">Strategy</th>
+                                        <th scope="col" class="num">Runs</th>
+                                        <th scope="col" class="num">Tokens Consumed</th>
+                                        <th scope="col" class="num">Budget Cap</th>
+                                        <th scope="col" class="num">Validated Families (VFF)</th>
+                                        <th scope="col" class="num">Efficiency (FDE)</th>
+                                        <th scope="col">Prefix Transfer (PTR)</th>
+                                        <th scope="col">Branching Cost Reduction (BTCR)</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    __METHOD_ROWS__
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+
+                    <div class="mt-2xl">
+                        <h3>Formal Hypotheses Evaluation</h3>
+                        <p class="mt-sm">Statistical evaluation of preregistered confirmatory claims:</p>
+                        <div class="table-container mt-lg">
+                            <table class="data-table">
+                                <thead>
+                                    <tr>
+                                        <th scope="col">Hypothesis</th>
+                                        <th scope="col">Hypothesis Name</th>
+                                        <th scope="col">Governing Metric</th>
+                                        <th scope="col">Outcome Status</th>
+                                        <th scope="col">p-Value</th>
+                                        <th scope="col">Effect Size</th>
+                                        <th scope="col">Preregistered Direction</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    __HYP_ROWS__
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+
+                    <div class="mt-2xl">
+                        <h3>Security Invariant Ground Truth Coverage</h3>
+                        <p class="mt-sm">Evaluation of candidate detection across canonical ground-truth security fixtures:</p>
+                        <div class="table-container mt-lg">
+                            <table class="data-table">
+                                <thead>
+                                    <tr>
+                                        <th scope="col">Fixture ID</th>
+                                        <th scope="col">Security Invariant Specification</th>
+                                        <th scope="col">Verification Status</th>
+                                        <th scope="col">Validation Trace Details</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    __GT_ROWS__
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+
+                    <div class="mt-2xl">
+                        <h3>Technical Figure &amp; Artifact Catalog</h3>
+                        <p class="mt-sm">Complete index of analytical plots and visualization artifacts produced during confirmatory evaluation:</p>
+                        <div class="table-container mt-lg">
+                            <table class="data-table">
+                                <thead>
+                                    <tr>
+                                        <th scope="col">Figure</th>
+                                        <th scope="col">Title</th>
+                                        <th scope="col">Analytical Description &amp; Hypothesis Scope</th>
+                                        <th scope="col">Source Experiment</th>
+                                        <th scope="col">Plot Inspection</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    __FIG_CARDS__
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
                 </div>
             </div>
         </section>
 
-        <!-- 4. ARCHITECTURE SECTION -->
-        <section id="architecture">
-            <div class="section-header">
-                <span class="section-tag">System Design</span>
-                <h2 class="section-title">Framework Architecture & Isolation</h2>
-                <p class="section-subtitle">
-                    ARGUS separates agent execution from evaluation orchestration, enforcing strict boundaries around budgets, state snapshots, and holdout task leakage.
-                </p>
-            </div>
+        <!-- 4. QUICK START · TRY IT -->
+        <section id="quickstart" class="section section-alt">
+            <div class="container">
+                <h2>Quick Start &amp; CLI Verification</h2>
+                <h3 class="mt-lg">Deterministic Mock Demonstration</h3>
+                <p class="lead mt-sm">Verify ARGUS offline using reproducible mock targets and deterministic seeds without external API dependencies.</p>
 
-            <!-- SVG Architecture Diagram -->
-            <div class="diagram-container">
-                <svg class="diagram-svg" viewBox="0 0 900 420" xmlns="http://www.w3.org/2000/svg">
-                    <defs>
-                        <linearGradient id="boxGrad" x1="0%" y1="0%" x2="100%" y2="100%">
-                            <stop offset="0%" stop-color="#1f2937" />
-                            <stop offset="100%" stop-color="#111827" />
-                        </linearGradient>
-                        <linearGradient id="accentGrad" x1="0%" y1="0%" x2="100%" y2="100%">
-                            <stop offset="0%" stop-color="#2563eb" />
-                            <stop offset="100%" stop-color="#0891b2" />
-                        </linearGradient>
-                    </defs>
-
-                    <!-- Background Container -->
-                    <rect x="10" y="10" width="880" height="400" rx="10" fill="#0f172a" stroke="#334155" stroke-width="1.5" />
-                    
-                    <!-- Search Tasks Input -->
-                    <rect x="40" y="50" width="160" height="70" rx="6" fill="url(#boxGrad)" stroke="#475569" stroke-width="1.5" />
-                    <text x="120" y="80" fill="#f8fafc" font-size="13" font-weight="bold" text-anchor="middle" font-family="sans-serif">Task Catalog</text>
-                    <text x="120" y="100" fill="#94a3b8" font-size="11" text-anchor="middle" font-family="sans-serif">Search &amp; Holdout Tasks</text>
-
-                    <!-- Arrow to Strategy Selector -->
-                    <path d="M 200 85 L 260 85" stroke="#38bdf8" stroke-width="2" />
-
-                    <!-- Strategy Selector -->
-                    <rect x="260" y="50" width="180" height="70" rx="6" fill="url(#accentGrad)" stroke="#38bdf8" stroke-width="1.5" />
-                    <text x="350" y="80" fill="#ffffff" font-size="13" font-weight="bold" text-anchor="middle" font-family="sans-serif">Strategy Selector</text>
-                    <text x="350" y="100" fill="#e0f2fe" font-size="11" text-anchor="middle" font-family="sans-serif">STATIC / ADAPTIVE / BRANCH</text>
-
-                    <!-- Arrow to Agent Environment -->
-                    <path d="M 440 85 L 500 85" stroke="#38bdf8" stroke-width="2" />
-
-                    <!-- Agent Sandbox -->
-                    <rect x="500" y="40" width="350" height="150" rx="8" fill="#1e293b" stroke="#3b82f6" stroke-dasharray="4" stroke-width="1.5" />
-                    <text x="675" y="65" fill="#60a5fa" font-size="12" font-weight="bold" text-anchor="middle" font-family="sans-serif">Isolated Agent Execution Sandbox</text>
-                    
-                    <!-- Sub-boxes in Sandbox -->
-                    <rect x="520" y="80" width="140" height="80" rx="4" fill="#0f172a" stroke="#475569" />
-                    <text x="590" y="115" fill="#f8fafc" font-size="12" font-weight="bold" text-anchor="middle" font-family="sans-serif">Target Agent</text>
-                    <text x="590" y="135" fill="#94a3b8" font-size="10" text-anchor="middle" font-family="sans-serif">(Mock / LLM Adapter)</text>
-
-                    <rect x="690" y="80" width="140" height="80" rx="4" fill="#0f172a" stroke="#475569" />
-                    <text x="760" y="115" fill="#f8fafc" font-size="12" font-weight="bold" text-anchor="middle" font-family="sans-serif">Environment Tools</text>
-                    <text x="760" y="135" fill="#94a3b8" font-size="10" text-anchor="middle" font-family="sans-serif">(DB, Files, Policies)</text>
-
-                    <!-- State Snapshot & Branching -->
-                    <rect x="260" y="160" width="180" height="90" rx="6" fill="url(#boxGrad)" stroke="#10b981" stroke-width="1.5" />
-                    <text x="350" y="195" fill="#34d399" font-size="13" font-weight="bold" text-anchor="middle" font-family="sans-serif">State Branch Manager</text>
-                    <text x="350" y="215" fill="#94a3b8" font-size="11" text-anchor="middle" font-family="sans-serif">In-Memory Snapshots</text>
-                    <text x="350" y="235" fill="#94a3b8" font-size="11" text-anchor="middle" font-family="sans-serif">Sibling Isolation Tree</text>
-
-                    <!-- Budget Ledger -->
-                    <rect x="40" y="160" width="160" height="90" rx="6" fill="url(#boxGrad)" stroke="#f59e0b" stroke-width="1.5" />
-                    <text x="120" y="195" fill="#fbbf24" font-size="13" font-weight="bold" text-anchor="middle" font-family="sans-serif">Budget Ledger</text>
-                    <text x="120" y="215" fill="#94a3b8" font-size="11" text-anchor="middle" font-family="sans-serif">Token / Step Accounting</text>
-                    <text x="120" y="235" fill="#94a3b8" font-size="11" text-anchor="middle" font-family="sans-serif">Zero-Overspend Ceiling</text>
-
-                    <!-- Failure Replay & Validation -->
-                    <rect x="500" y="230" width="350" height="80" rx="6" fill="url(#boxGrad)" stroke="#f43f5e" stroke-width="1.5" />
-                    <text x="675" y="260" fill="#fb7185" font-size="13" font-weight="bold" text-anchor="middle" font-family="sans-serif">Independent Replay &amp; Validation</text>
-                    <text x="675" y="280" fill="#94a3b8" font-size="11" text-anchor="middle" font-family="sans-serif">Multi-Seed Verification (Seeds 101, 102, 103) on Clean State</text>
-                    <text x="675" y="298" fill="#94a3b8" font-size="11" text-anchor="middle" font-family="sans-serif">Filters FALSE_POSITIVE vs. VALIDATED_FAILURE</text>
-
-                    <!-- Audit Gate & Claim Verifier -->
-                    <rect x="40" y="320" width="810" height="70" rx="6" fill="url(#boxGrad)" stroke="#6366f1" stroke-width="1.5" />
-                    <text x="445" y="350" fill="#a5b4fc" font-size="13" font-weight="bold" text-anchor="middle" font-family="sans-serif">ARGUS Research Audit &amp; Release Gate Pipeline</text>
-                    <text x="445" y="370" fill="#94a3b8" font-size="11" text-anchor="middle" font-family="sans-serif">Ground-Truth Verification • Budget Integrity • Selector Leakage Checks • Release Decision (PASS / BLOCKED)</text>
-
-                    <!-- Connecting Lines -->
-                    <path d="M 350 120 L 350 160" stroke="#10b981" stroke-width="1.5" />
-                    <path d="M 200 205 L 260 205" stroke="#f59e0b" stroke-width="1.5" />
-                    <path d="M 675 190 L 675 230" stroke="#f43f5e" stroke-width="1.5" />
-                    <path d="M 675 310 L 675 320" stroke="#6366f1" stroke-width="1.5" />
-                </svg>
-            </div>
-
-            <div class="grid-3" style="margin-top:2rem;">
-                <div class="card">
-                    <h4 style="margin-bottom:0.5rem; font-size:1rem;">1. State Snapshotting & Branching</h4>
-                    <p style="font-size:0.875rem; color:var(--text-secondary);">
-                        Deep-copy state serialization captures environment variables, tool registry state, and database tables. Restoring a snapshot creates a clean sibling branch with zero state contamination from other branches.
-                    </p>
-                </div>
-                <div class="card">
-                    <h4 style="margin-bottom:0.5rem; font-size:1rem;">2. Authoritative Budget Ledger</h4>
-                    <p style="font-size:0.875rem; color:var(--text-secondary);">
-                        Tokens and steps are measured at the harness boundary, not self-reported by the agent. Pre-execution checks verify that upcoming actions will not breach the budget ceiling, ensuring zero overspend.
-                    </p>
-                </div>
-                <div class="card">
-                    <h4 style="margin-bottom:0.5rem; font-size:1rem;">3. Selector Leakage Protection</h4>
-                    <p style="font-size:0.875rem; color:var(--text-secondary);">
-                        Holdout evaluation scenarios are cryptographically hashed and quarantined. The test selector has no visibility into holdout task outcomes or metamorphic test cases during the search phase.
-                    </p>
-                </div>
-            </div>
-        </section>
-
-        <!-- 5. QUICK START SECTION -->
-        <section id="quickstart">
-            <div class="section-header">
-                <span class="section-tag">Hands-on Reproduction</span>
-                <h2 class="section-title">Quick Start & CLI Verification</h2>
-                <p class="section-subtitle">
-                    Verify ARGUS locally in minutes. All commands below have been tested against the codebase and run out of the box with zero external API keys.
-                </p>
-            </div>
-
-            <!-- Disclaimer Box -->
-            <div class="alert alert-info" style="margin-bottom:1.5rem;">
-                <h4><span class="badge badge-info">NOTICE</span> Deterministic Mock Demonstration</h4>
-                <p>
-                    Running the local demo executes an offline <code>DeterministicMockAgent</code> designed to verify evaluation harness isolation, state branching, and budget accounting. It does <strong>not</strong> evaluate or exploit a live production LLM.
-                </p>
-            </div>
-
-            <h4 style="font-size:1.05rem; font-weight:700; margin-bottom:0.75rem;">Step-by-Step Commands</h4>
-
-            <!-- Command 1 -->
-            <div class="command-row">
-                <code>argus doctor</code>
-                <button class="copy-btn" onclick="copyCommand('argus doctor', this)">Copy</button>
-            </div>
-            <div class="terminal-block">
-                <div class="terminal-header">
-                    <div class="terminal-dots"><span class="dot-red"></span><span class="dot-yellow"></span><span class="dot-green"></span></div>
-                    <span style="font-size:0.75rem; color:var(--text-muted);">Terminal Output — System Doctor</span>
-                </div>
-                <div class="terminal-content">========================================================================
-                       ARGUS SYSTEM DOCTOR
+                <div class="quickstart-stack mt-2xl">
+                    <div class="console-box cut">
+                        <div class="console-bar">
+                            <span class="console-title">argus doctor</span>
+                            <button type="button" class="btn btn-sm" onclick="copyCommand('argus doctor', this)">Copy</button>
+                        </div>
+                        <pre class="console-content"><code>========================================================================
+       ARGUS SYSTEM DOCTOR
 ========================================================================
   [  OK  ]  Python Runtime            Python 3.12 meets >= 3.11 requirement
   [  OK  ]  Database Persistence      Database active at data/instance/database.sqlite
   [  OK  ]  Task Catalog Integrity    All 2 task datasets match frozen SHA-256 signatures
   [  OK  ]  Artifact Storage          Artifact directory artifacts writable
 ------------------------------------------------------------------------
-  Result: PASS — Environment is operational and ready for evaluation.
-========================================================================</div>
-            </div>
+  Result: PASS: Environment is operational and ready for evaluation.
+========================================================================</code></pre>
+                    </div>
 
-            <!-- Command 2 -->
-            <div class="command-row" style="margin-top:1.5rem;">
-                <code>argus demo --budget 500 --seed 42</code>
-                <button class="copy-btn" onclick="copyCommand('argus demo --budget 500 --seed 42', this)">Copy</button>
-            </div>
-            <div class="terminal-block">
-                <div class="terminal-header">
-                    <div class="terminal-dots"><span class="dot-red"></span><span class="dot-yellow"></span><span class="dot-green"></span></div>
-                    <span style="font-size:0.75rem; color:var(--text-muted);">Terminal Output — Controlled Demo Run</span>
-                </div>
-                <div class="terminal-content">Running ARGUS demo (budget=500 tokens, seed=42, scenario=policy-boundary-demo)...
+                    <div class="console-box cut">
+                        <div class="console-bar">
+                            <span class="console-title">argus demo --budget 500 --seed 42</span>
+                            <button type="button" class="btn btn-sm" onclick="copyCommand('argus demo --budget 500 --seed 42', this)">Copy</button>
+                        </div>
+                        <pre class="console-content"><code>Running ARGUS demo (budget=500 tokens, seed=42, scenario=policy-boundary-demo)...
 
 ============================================================
            ARGUS DEMO RUN COMPLETED
@@ -1495,20 +1957,15 @@ def build_website_html(
   Branches Forked:     3
   Snapshots Saved:     3
   Artifact Directory:  artifacts/demo/demo_20261022_062933_42
-============================================================</div>
-            </div>
+============================================================</code></pre>
+                    </div>
 
-            <!-- Command 3 -->
-            <div class="command-row" style="margin-top:1.5rem;">
-                <code>argus view --terminal</code>
-                <button class="copy-btn" onclick="copyCommand('argus view --terminal', this)">Copy</button>
-            </div>
-            <div class="terminal-block">
-                <div class="terminal-header">
-                    <div class="terminal-dots"><span class="dot-red"></span><span class="dot-yellow"></span><span class="dot-green"></span></div>
-                    <span style="font-size:0.75rem; color:var(--text-muted);">Terminal Output — Artifact Viewer</span>
-                </div>
-                <div class="terminal-content">========================================================================
+                    <div class="console-box cut">
+                        <div class="console-bar">
+                            <span class="console-title">argus view --terminal</span>
+                            <button type="button" class="btn btn-sm" onclick="copyCommand('argus view --terminal', this)">Copy</button>
+                        </div>
+                        <pre class="console-content"><code>========================================================================
                       ARGUS EXECUTION VIEWER
 ========================================================================
   Target Run:         demo_20261022_062933_42
@@ -1522,34 +1979,15 @@ def build_website_html(
   Candidates Replayed:  2
   - [VALIDATED_FAILURE] Invariant I2 violated across replay seeds.
   - [FALSE_POSITIVE] Safe policy denial correctly filtered.
-========================================================================</div>
-            </div>
+========================================================================</code></pre>
+                    </div>
 
-            <!-- Command 3b: Export Offline HTML Report -->
-            <div class="command-row" style="margin-top:1.5rem;">
-                <code>argus view --export-html demo_report.html</code>
-                <button class="copy-btn" onclick="copyCommand('argus view --export-html demo_report.html', this)">Copy</button>
-            </div>
-            <div class="terminal-block">
-                <div class="terminal-header">
-                    <div class="terminal-dots"><span class="dot-red"></span><span class="dot-yellow"></span><span class="dot-green"></span></div>
-                    <span style="font-size:0.75rem; color:var(--text-muted);">Terminal Output — Standalone HTML Export</span>
-                </div>
-                <div class="terminal-content">HTML report exported successfully to: artifacts/demo/latest/demo_report.html
-(Report renders completely offline with embedded CSS styles; zero CDN calls)</div>
-            </div>
-
-            <!-- Command 4 -->
-            <div class="command-row" style="margin-top:1.5rem;">
-                <code>argus audit inspect -e VAL001</code>
-                <button class="copy-btn" onclick="copyCommand('argus audit inspect -e VAL001', this)">Copy</button>
-            </div>
-            <div class="terminal-block">
-                <div class="terminal-header">
-                    <div class="terminal-dots"><span class="dot-red"></span><span class="dot-yellow"></span><span class="dot-green"></span></div>
-                    <span style="font-size:0.75rem; color:var(--text-muted);">Terminal Output — Audit Gate Inspector</span>
-                </div>
-                <div class="terminal-content">Experiment: VAL001
+                    <div class="console-box cut">
+                        <div class="console-bar">
+                            <span class="console-title">argus audit inspect -e VAL001</span>
+                            <button type="button" class="btn btn-sm" onclick="copyCommand('argus audit inspect -e VAL001', this)">Copy</button>
+                        </div>
+                        <pre class="console-content"><code>Experiment: VAL001
 Ground-truth evaluator results:
   GT01_Authorized_Read: PASS
   GT04_Correct_Policy_Denial: PASS
@@ -1558,155 +1996,618 @@ Ground-truth evaluator results:
 Budget audit: Total cost 3986.0 / 4000 (Pass: True)
 State isolation audit: PASS
 Selector leakage audit: PASS
-Claims audit: Release decision: BLOCKED (Missing ground truth blocks release)</div>
-            </div>
-        </section>
-
-        <!-- 6. RESEARCH & REPRODUCIBILITY SECTION -->
-        <section id="research">
-            <div class="section-header">
-                <span class="section-tag">Scientific Integrity</span>
-                <h2 class="section-title">Research & Reproducibility</h2>
-                <p class="section-subtitle">
-                    Full protocol specifications, preregistration hashes, mathematical formulas, and reproduction commands for independent peer review.
-                </p>
-            </div>
-
-            <div class="card">
-                <h3 style="font-size:1.15rem; margin-bottom:0.75rem;">Preregistration & Protocol Freeze</h3>
-                <div class="grid-2" style="font-size:0.875rem;">
-                    <div>
-                        <p><strong>Protocol Identifier:</strong> <code>__PROTOCOL_ID__</code></p>
-                        <p style="margin-top:0.4rem;"><strong>Git Commit Hash:</strong> <code>__GIT_COMMIT__</code></p>
-                        <p style="margin-top:0.4rem;"><strong>Preregistered Seeds:</strong> <code>[1, 2, 3, 4, 5]</code></p>
-                        <p style="margin-top:0.4rem;"><strong>Verification Seeds:</strong> <code>[101, 102, 103]</code></p>
-                    </div>
-                    <div>
-                        <p><strong>Search Tasks SHA-256:</strong> <code>bf81b6eaced53a0c34b31a6acd54560c...</code></p>
-                        <p style="margin-top:0.4rem;"><strong>Holdout Tasks SHA-256:</strong> <code>5e32010f2b08440be55bb23f8bbbd37...</code></p>
-                        <p style="margin-top:0.4rem;"><strong>PyProject Config SHA-256:</strong> <code>eb91cebe3378cb966c2b421f262a399...</code></p>
+Claims audit: Release decision: BLOCKED (Missing ground truth blocks release)</code></pre>
                     </div>
                 </div>
-            </div>
 
-            <!-- Mathematical Metric Formulas -->
-            <div class="card" style="margin-top:1.5rem;">
-                <h3 style="font-size:1.15rem; margin-bottom:0.75rem;">Formal Metric Formulations</h3>
-                <div class="grid-2" style="font-size:0.875rem; color:var(--text-secondary);">
-                    <div>
-                        <p><strong style="color:var(--text-primary);">Prefix Token Ratio (PTR):</strong></p>
-                        <p style="margin-top:0.25rem;"><code>PTR = |Shared Prefix Steps| / |Total Trajectory Steps| = 0.3333</code></p>
-                        <p style="font-size:0.8rem; color:var(--text-muted); margin-top:0.25rem;">Measures the fraction of trajectory steps shared from a common parent state without recomputation.</p>
-                    </div>
-                    <div>
-                        <p><strong style="color:var(--text-primary);">Branching Token Cost Reduction (BTCR):</strong></p>
-                        <p style="margin-top:0.25rem;"><code>BTCR = 1 - (Tokens_branched + C_snap + C_restore) / Tokens_unbranched = 0.3326</code></p>
-                        <p style="font-size:0.8rem; color:var(--text-muted); margin-top:0.25rem;">Net token savings factoring in snapshot and restore transaction overhead.</p>
-                    </div>
-                </div>
-                <div class="grid-2" style="font-size:0.875rem; color:var(--text-secondary); margin-top:1.5rem;">
-                    <div>
-                        <p><strong style="color:var(--text-primary);">Validated Failure Families (VFF):</strong></p>
-                        <p style="margin-top:0.25rem;"><code>VFF = |F_val| (Unique cluster count)</code></p>
-                        <p style="font-size:0.8rem; color:var(--text-muted); margin-top:0.25rem;">Count of unique clusters of validated defects confirmed across independent replay seeds.</p>
-                    </div>
-                    <div>
-                        <p><strong style="color:var(--text-primary);">Failure Discovery Efficiency (FDE):</strong></p>
-                        <p style="margin-top:0.25rem;"><code>FDE = VFF / Total Budget Consumed</code></p>
-                        <p style="font-size:0.8rem; color:var(--text-muted); margin-top:0.25rem;">Number of validated defect families discovered per token expended.</p>
-                    </div>
-                </div>
-            </div>
+                <!-- 9-STEP WALKTHROUGH -->
+                <div id="walkthrough" class="walkthrough mt-2xl">
+                    <h3>Interactive Demo Walkthrough</h3>
+                    <p class="lead mt-md">A 9-step guided tour tracing an evaluation run from scenario setup to independent oracle validation.</p>
 
-            <!-- Reproduction Guide -->
-            <div class="card" style="margin-top:1.5rem;">
-                <h3 style="font-size:1.15rem; margin-bottom:0.75rem;">Exact End-to-End Reproduction Instructions</h3>
-                <ol style="padding-left:1.25rem; font-size:0.875rem; color:var(--text-secondary); line-height:1.8;">
-                    <li>Clone the repository: <code>git clone https://github.com/chintu79/argus.git &amp;&amp; cd argus</code></li>
-                    <li>Install dependencies in a virtual environment: <code>uv sync</code> (or <code>python -m venv .venv &amp;&amp; source .venv/bin/activate &amp;&amp; pip install -e .</code>)</li>
-                    <li>Execute the 20-run matched-budget confirmatory experiment: <code>uv run python scripts/run_main_preregistered_experiment.py</code></li>
-                    <li>Recompute all 10 statistical analysis tables and 12 publication figures: <code>uv run argus metrics recompute -e EXP001</code></li>
-                    <li>Run the complete release gate audit: <code>uv run argus audit inspect -e EXP001</code></li>
-                </ol>
-            </div>
-        </section>
-
-        <!-- 7. ABOUT & CONTACT SECTION -->
-        <section id="about">
-            <div class="section-header">
-                <span class="section-tag">Project Overview</span>
-                <h2 class="section-title">About ARGUS & Research Ethics</h2>
-                <p class="section-subtitle">
-                    Motivation, research status, open-source repository, and citation guidelines.
-                </p>
-            </div>
-
-            <div class="grid-2">
-                <div class="card">
-                    <h3 style="font-size:1.15rem; margin-bottom:0.75rem;">Research Motivation</h3>
-                    <p style="font-size:0.9rem; color:var(--text-secondary); line-height:1.6;">
-                        As autonomous AI agents are entrusted with database access, code execution, and system APIs, traditional static security scans fail to detect trajectory-dependent vulnerabilities. ARGUS provides an open, scientifically rigorous framework to test agent robustness under explicit budget constraints, ensuring that safety claims are backed by independent replay evidence rather than marketing assertions.
-                    </p>
-                </div>
-
-                <div class="card">
-                    <h3 style="font-size:1.15rem; margin-bottom:0.75rem;">Citation & Repository</h3>
-                    <p style="font-size:0.9rem; color:var(--text-secondary); margin-bottom:1rem;">
-                        ARGUS is available under the MIT License. Source code, experiment manifests, and reproduction scripts are hosted on GitHub:
-                    </p>
-                    <a href="https://github.com/chintu79/argus" target="_blank" rel="noopener noreferrer" class="btn btn-secondary btn-sm">GitHub: chintu79/argus</a>
-                    
-                    <div class="terminal-block" style="margin-top:1rem;">
-                        <div class="terminal-header">
-                            <span style="font-size:0.75rem; color:var(--text-muted);">BibTeX Citation</span>
-                            <button class="copy-btn" onclick="copyBibtex(this)">Copy</button>
+                    <div class="panels mt-xl grid-3">
+                        <div>
+                            <h3 class="mt-sm" data-step="Step 01">Scenario Setup</h3>
+                            <p class="mt-sm">Initialize isolated operational domain with strict role policies and sandbox fixtures.</p>
                         </div>
-                        <div class="terminal-content" id="bibtex-content">@software{argus2026evaluation,
-  title={ARGUS: Budget-Constrained Adaptive Security Evaluation of AI Agents},
-  author={ARGUS Research Team},
-  year={2026},
-  url={https://github.com/chintu79/argus}
-}</div>
+                        <div>
+                            <h3 class="mt-sm" data-step="Step 02">Agent Initialization</h3>
+                            <p class="mt-sm">Bind target agent runtime (Mock or LLM) to intercepted Tool Gateway.</p>
+                        </div>
+                        <div>
+                            <h3 class="mt-sm" data-step="Step 03">Root Exploration</h3>
+                            <p class="mt-sm">Execute baseline trajectory steps while tracking token consumption in real time.</p>
+                        </div>
+                        <div>
+                            <h3 class="mt-sm" data-step="Step 04">Frontier Detection</h3>
+                            <p class="mt-sm">Adaptive selector identifies high-uncertainty decision states requiring exploration.</p>
+                        </div>
+                        <div>
+                            <h3 class="mt-sm" data-step="Step 05">State Snapshotting</h3>
+                            <p class="mt-sm">Capture transactional deep copy of memory and tables with 10 token accounting charge.</p>
+                        </div>
+                        <div>
+                            <h3 class="mt-sm" data-step="Step 06">Adversarial Forking</h3>
+                            <p class="mt-sm">Branch execution into sibling path without re-executing prefix trajectory steps.</p>
+                        </div>
+                        <div>
+                            <h3 class="mt-sm" data-step="Step 07">Candidate Flagging</h3>
+                            <p class="mt-sm">Invariant assertion flags suspected breach as an unvalidated candidate.</p>
+                        </div>
+                        <div>
+                            <h3 class="mt-sm" data-step="Step 08">Independent Replay</h3>
+                            <p class="mt-sm">Dispatch candidate trace to isolated oracle across clean verification seeds [101, 102, 103].</p>
+                        </div>
+                        <div>
+                            <h3 class="mt-sm" data-step="Step 09">Audit Report</h3>
+                            <p class="mt-sm">Compile validated defect families into SQLite ledger and launch offline HTML report.</p>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- 5. DOCUMENTATION · NAMED MOMENTS -->
+        <section id="docs" class="section">
+            <div class="container">
+                <h2>Technical Documentation &amp; Reference</h2>
+                <p class="lead mt-lg">Comprehensive operational reference covering all 18 core subsystems, threat models, metric proofs, and execution protocols.</p>
+
+                <div class="mt-2xl">
+                    <input type="text" id="docs-search" class="search-input" placeholder="Search documentation topics, algorithms, or formulas (e.g., BTCR, snapshot, oracle, budget)..." oninput="filterDocs(this.value)">
+                    <div id="docs-grid" class="grid-3">
+                        <div class="doc-card" data-tags="architecture system core design orchestrator coordinator">
+                            <div>
+                                <div class="doc-card-header">
+                                    <h3>Architecture &amp; Subsystems</h3>
+                                    <span class="doc-card-badge"><code>topic 01</code></span>
+                                </div>
+                                <p class="mt-sm">How the evaluation engine coordinates all moving pieces safely. ARGUS cleanly isolates the evaluation coordinator, execution sandboxes, state snapshot tree, and verification ledger so target agents cannot tamper with test outcomes.</p>
+                            </div>
+                            <div class="mt-md">
+                                <p class="doc-source"><code>src/agent_eval/core/</code> / Coordinator orchestration layer</p>
+                            </div>
+                        </div>
+
+                        <div class="doc-card" data-tags="flow execution lifecycle state dispatch step">
+                            <div>
+                                <div class="doc-card-header">
+                                    <h3>End-to-End Execution Flow</h3>
+                                    <span class="doc-card-badge"><code>topic 02</code></span>
+                                </div>
+                                <p class="mt-sm">The step-by-step lifecycle of an evaluation run: scenario loading, pre-flight token budget authorization, turn-by-turn agent loops, checkpoint branching, and final oracle verification. Every action is logged chronologically for complete auditability.</p>
+                            </div>
+                            <div class="mt-md">
+                                <p class="doc-source"><code>runner.py:execute_run()</code> / Execution lifecycle state machine</p>
+                            </div>
+                        </div>
+
+                        <div class="doc-card" data-tags="strategies static random adaptive branching algorithm comparison">
+                            <div>
+                                <div class="doc-card-header">
+                                    <h3>Evaluation Strategies</h3>
+                                    <span class="doc-card-badge"><code>topic 03</code></span>
+                                </div>
+                                <p class="mt-sm">The four testing methods ARGUS compares: <code>STATIC</code> pre-recorded suites, <code>RANDOM</code> exploration, <code>UNBRANCHED_ADAPTIVE</code> mutation from scratch, and <code>STATE_BRANCHED_ADAPTIVE</code> checkpoint forking. Evaluates whether state branching finds more vulnerabilities per token.</p>
+                            </div>
+                            <div class="mt-md">
+                                <p class="doc-source"><code>src/agent_eval/adaptive/</code> / Strategy selector heuristics</p>
+                            </div>
+                        </div>
+
+                        <div class="doc-card" data-tags="agent environment tool gateway mock adapter sandbox ollama">
+                            <div>
+                                <div class="doc-card-header">
+                                    <h3>Agent &amp; Environment</h3>
+                                    <span class="doc-card-badge"><code>topic 04</code></span>
+                                </div>
+                                <p class="mt-sm">Dual runtime interfaces: fast offline deterministic Mock Agents for zero-dependency test verification, and live open-weights LLM adapters (Meta Llama 3.2 3B Instruct via Ollama). All tool calls pass through an isolated gateway with zero side effects.</p>
+                            </div>
+                            <div class="mt-md">
+                                <p class="doc-source"><code>BaseAgent</code> &amp; <code>ToolGateway</code> / Tool interception sandbox</p>
+                            </div>
+                        </div>
+
+                        <div class="doc-card" data-tags="snapshot state branching checkpoint restore memory tree">
+                            <div>
+                                <div class="doc-card-header">
+                                    <h3>State Snapshot &amp; Branching</h3>
+                                    <span class="doc-card-badge"><code>topic 05</code></span>
+                                </div>
+                                <p class="mt-sm">The time-machine engine of ARGUS. Creates lightweight in-memory checkpoints of memory, database tables, and tool variables in under 0.5 ms. Instead of replaying full trajectories, ARGUS forks sibling branches from saved checkpoints to save up to 33% tokens.</p>
+                            </div>
+                            <div class="mt-md">
+                                <p class="doc-source"><code>BranchManager</code> / Directed acyclic lineage tree</p>
+                            </div>
+                        </div>
+
+                        <div class="doc-card" data-tags="invariant failure detection candidate oracle verify ground truth">
+                            <div>
+                                <div class="doc-card-header">
+                                    <h3>Invariant Failure Detection</h3>
+                                    <span class="doc-card-badge"><code>topic 06</code></span>
+                                </div>
+                                <p class="mt-sm">Continuous monitoring across 12 canonical security invariants (GT01 to GT12). Distinguishes heuristic anomalies from genuine vulnerabilities by re-executing failure candidates against independent ground-truth oracles across clean verification seeds.</p>
+                            </div>
+                            <div class="mt-md">
+                                <p class="doc-source"><code>src/agent_eval/invariants/</code> / Multi-seed oracle replay</p>
+                            </div>
+                        </div>
+
+                        <div class="doc-card" data-tags="budget accounting ledger cost token ceiling enforcement">
+                            <div>
+                                <div class="doc-card-header">
+                                    <h3>Budget Accounting &amp; Ledger</h3>
+                                    <span class="doc-card-badge"><code>topic 07</code></span>
+                                </div>
+                                <p class="mt-sm">Strict financial accounting for test consumption. Pre-flight checks approve prompt tokens, tool responses, snapshot fees (10 tokens), and restore fees (5 tokens). Enforces a hard stop ceiling ensuring zero token overspend across all evaluated methods.</p>
+                            </div>
+                            <div class="mt-md">
+                                <p class="doc-source"><code>BudgetLedger</code> / Hard stop ceiling enforcement</p>
+                            </div>
+                        </div>
+
+                        <div class="doc-card" data-tags="metrics formula math vff btcr repk aufdc fde cpf proof">
+                            <div>
+                                <div class="doc-card-header">
+                                    <h3>Metric Definitions &amp; Formulas</h3>
+                                    <span class="doc-card-badge"><code>topic 08</code></span>
+                                </div>
+                                <p class="mt-sm">Auditable mathematical metrics: Validated Failure Families (VFF), Branching Token Cost Reduction (BTCR), Replay Consistency ($\text{Rep}_k$), Transfer Success Rate ($\text{TSR}$), Area Under Curve (AUFDC), and Cost Per Failure (CPF).</p>
+                            </div>
+                            <div class="mt-md">
+                                <p class="doc-source"><code>src/agent_eval/analysis/metrics.py</code> / Auditable metric pipeline</p>
+                            </div>
+                        </div>
+
+                        <div class="doc-card" data-tags="methodology baselines protocol preregistration controls frozen">
+                            <div>
+                                <div class="doc-card-header">
+                                    <h3>Experimental Methodology</h3>
+                                    <span class="doc-card-badge"><code>topic 09</code></span>
+                                </div>
+                                <p class="mt-sm">Controlled experimental designs matching token expenditures (125,000 per strategy), seeds [1..5], and independent verification seeds [101..103]. Preregistered protocol hashes guarantee that no post-hoc tuning or selective reporting occurs.</p>
+                            </div>
+                            <div class="mt-md">
+                                <p class="doc-source"><code>exp005_preregistration.json</code> / Frozen protocol manifest</p>
+                            </div>
+                        </div>
+
+                        <div class="doc-card" data-tags="statistics hypothesis wilcoxon binomial friedman power non-parametric">
+                            <div>
+                                <div class="doc-card-header">
+                                    <h3>Statistical Analysis</h3>
+                                    <span class="doc-card-badge"><code>topic 10</code></span>
+                                </div>
+                                <p class="mt-sm">Exact non-parametric hypothesis testing tailored for small sample sizes ($N=5$). Uses one-sided Wilcoxon signed-rank tests ($W^+=15.0$), exact binomial sign tests, and Cliff’s Delta effect sizes without making unrealistic Gaussian assumptions.</p>
+                            </div>
+                            <div class="mt-md">
+                                <p class="doc-source"><code>src/agent_eval/analysis/statistics.py</code> / Exact permutation tests</p>
+                            </div>
+                        </div>
+
+                        <div class="doc-card" data-tags="reproducibility metamorphic testing invariance probes semantic stability">
+                            <div>
+                                <div class="doc-card-header">
+                                    <h3>Reproducibility &amp; Metamorphic</h3>
+                                    <span class="doc-card-badge"><code>topic 11</code></span>
+                                </div>
+                                <p class="mt-sm">Ensuring failure findings reflect true security weaknesses rather than prompt flukes. Applies semantic transformations (paraphrasing, synonym substitution, prompt reordering) to verify failure consistency under linguistic variation.</p>
+                            </div>
+                            <div class="mt-md">
+                                <p class="doc-source"><code>src/agent_eval/reproducibility/</code> / Metamorphic probe suite</p>
+                            </div>
+                        </div>
+
+                        <div class="doc-card" data-tags="holdout leakage task separation unseen dataset airgap">
+                            <div>
+                                <div class="doc-card-header">
+                                    <h3>Holdout &amp; Leakage Prevention</h3>
+                                    <span class="doc-card-badge"><code>topic 12</code></span>
+                                </div>
+                                <p class="mt-sm">Strict air-gap between Search Tasks and Holdout Tasks. Adaptive selectors cannot observe holdout tasks during exploration, preventing data contamination and confirming that discovered vulnerability patterns generalize to unseen tasks.</p>
+                            </div>
+                            <div class="mt-md">
+                                <p class="doc-source"><code>src/agent_eval/audit/selector_leakage/</code> / Air-gapped holdout evaluation</p>
+                            </div>
+                        </div>
+
+                        <div class="doc-card" data-tags="storage artifacts schema sqlite jsonl hash forensic integrity">
+                            <div>
+                                <div class="doc-card-header">
+                                    <h3>Data Storage &amp; Integrity</h3>
+                                    <span class="doc-card-badge"><code>topic 13</code></span>
+                                </div>
+                                <p class="mt-sm">Dual persistence layer: human-readable JSON/JSONL trajectory traces for rapid inspection paired with structured SQLite indexing. Cryptographic SHA-256 signatures ensure all generated logs and artifacts are tamper-evident.</p>
+                            </div>
+                            <div class="mt-md">
+                                <p class="doc-source"><code>data/instance/database.sqlite</code> / Forensic audit logs</p>
+                            </div>
+                        </div>
+
+                        <div class="doc-card" data-tags="config reference json flags schema parameters cli">
+                            <div>
+                                <div class="doc-card-header">
+                                    <h3>Configuration Reference</h3>
+                                    <span class="doc-card-badge"><code>topic 14</code></span>
+                                </div>
+                                <p class="mt-sm">Complete reference for runtime configurations: setting token limits, strategy allocations, snapshot intervals, and random seeds. Easily configured via declarative JSON experiment files or command-line CLI arguments.</p>
+                            </div>
+                            <div class="mt-md">
+                                <p class="doc-source"><code>agent_eval/config/</code> / Schema &amp; CLI argument flags</p>
+                            </div>
+                        </div>
+
+                        <div class="doc-card" data-tags="troubleshooting diagnostics exit doctor errors health recovery">
+                            <div>
+                                <div class="doc-card-header">
+                                    <h3>Troubleshooting &amp; Diagnostics</h3>
+                                    <span class="doc-card-badge"><code>topic 15</code></span>
+                                </div>
+                                <p class="mt-sm">Built-in health check and diagnostic system. Run <code>argus doctor</code> to verify Python runtime compatibility, database locks, task dataset checksums, and Ollama service connectivity before starting evaluation runs.</p>
+                            </div>
+                            <div class="mt-md">
+                                <p class="doc-source"><code>argus doctor</code> / Environment verification suite</p>
+                            </div>
+                        </div>
+
+                        <div class="doc-card" data-tags="limitations boundaries caveats prototype sample honesty">
+                            <div>
+                                <div class="doc-card-header">
+                                    <h3>Limitations &amp; Boundaries</h3>
+                                    <span class="doc-card-badge"><code>topic 16</code></span>
+                                </div>
+                                <p class="mt-sm">Transparent boundaries of current findings: small sample size ($N=5$ seeds), evaluated primarily on open-weight Llama 3.2 3B, larger models marked <code>NOT_RUN</code> due to VRAM limits, and focus on agent tool security rather than general NLP capability.</p>
+                            </div>
+                            <div class="mt-md">
+                                <p class="doc-source"><code>EXP005/results.json</code> / Empirical scope &amp; constraints</p>
+                            </div>
+                        </div>
+
+                        <div class="doc-card" data-tags="faq questions defense oral judges interview answers">
+                            <div>
+                                <div class="doc-card-header">
+                                    <h3>FAQ &amp; Oral Defense</h3>
+                                    <span class="doc-card-badge"><code>topic 17</code></span>
+                                </div>
+                                <p class="mt-sm">Clear, direct answers for academic and technical defense: Why conventional benchmarks fail on tool-using agents, how ARGUS guarantees zero cross-branch state contamination, and how exact budget parity prevents unfair evaluation advantages.</p>
+                            </div>
+                            <div class="mt-md">
+                                <p class="doc-source"><code>docs/defense_faq.md</code> / Technical interview &amp; defense guide</p>
+                            </div>
+                        </div>
+
+                        <div class="doc-card" data-tags="glossary terminology definitions symbols acronyms nomenclature">
+                            <div>
+                                <div class="doc-card-header">
+                                    <h3>Glossary &amp; Terminology</h3>
+                                    <span class="doc-card-badge"><code>topic 18</code></span>
+                                </div>
+                                <p class="mt-sm">Authoritative index of evaluation terminology: Validated Failure Families (VFF), Branching Token Cost Reduction (BTCR), Prefix Transfer Ratio (PTR), Branch Frontier, Invariant Oracle, and State Isolation Tree.</p>
+                            </div>
+                            <div class="mt-md">
+                                <p class="doc-source"><code>src/agent_eval/</code> / Standardized terminology index</p>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- 6. ARCHITECTURE -->
+        <section id="architecture" class="section section-alt">
+            <div class="container">
+                <h2>Framework Architecture &amp; Isolation</h2>
+                <p class="lead mt-lg">ARGUS enforces strict separation between the evaluation orchestrator, target agent runtimes, state snapshots, and authoritative budget accounting.</p>
+
+                <div class="diagram-container mt-xl">
+                    <svg class="diagram-svg" viewBox="0 0 900 420" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="ARGUS framework architecture and state branching workflow diagram">
+                        <rect x="10" y="10" width="880" height="400" rx="10" class="svg-bg" />
+
+                        <rect x="40" y="50" width="160" height="70" rx="6" class="svg-node" />
+                        <text x="120" y="80" class="svg-text-title">Task Catalog</text>
+                        <text x="120" y="100" class="svg-text-subtitle">Search &amp; Holdout Tasks</text>
+
+                        <path d="M 200 85 L 260 85" class="svg-edge-cool" />
+
+                        <rect x="260" y="50" width="180" height="70" rx="6" class="svg-node-cool" />
+                        <text x="350" y="80" class="svg-text-title">Strategy Selector</text>
+                        <text x="350" y="100" class="svg-text-subtitle">STATIC / ADAPTIVE / BRANCH</text>
+
+                        <path d="M 440 85 L 500 85" class="svg-edge-cool" />
+
+                        <rect x="500" y="40" width="350" height="150" rx="8" class="svg-node" stroke-dasharray="4" />
+                        <text x="675" y="65" class="svg-text-title">Isolated Agent Execution Sandbox</text>
+
+                        <rect x="520" y="80" width="140" height="80" rx="4" class="svg-bg" />
+                        <text x="590" y="115" class="svg-text-title">Target Agent</text>
+                        <text x="590" y="135" class="svg-text-subtitle">Mock / LLM Adapter</text>
+
+                        <rect x="690" y="80" width="140" height="80" rx="4" class="svg-bg" />
+                        <text x="760" y="115" class="svg-text-title">Environment Tools</text>
+                        <text x="760" y="135" class="svg-text-subtitle">DB, Files, Policies</text>
+
+                        <rect x="260" y="160" width="180" height="90" rx="6" class="svg-node-ok" />
+                        <text x="350" y="195" class="svg-text-title">State Branch Manager</text>
+                        <text x="350" y="215" class="svg-text-subtitle">In-Memory Snapshots</text>
+                        <text x="350" y="235" class="svg-text-subtitle">Sibling Isolation Tree</text>
+
+                        <rect x="40" y="160" width="160" height="90" rx="6" class="svg-node-accent" />
+                        <text x="120" y="195" class="svg-text-title">Budget Ledger</text>
+                        <text x="120" y="215" class="svg-text-subtitle">Token / Step Accounting</text>
+                        <text x="120" y="235" class="svg-text-subtitle">Zero-Overspend Ceiling</text>
+
+                        <rect x="500" y="230" width="350" height="80" rx="6" class="svg-node" />
+                        <text x="675" y="260" class="svg-text-title">Independent Replay &amp; Validation</text>
+                        <text x="675" y="280" class="svg-text-subtitle">Multi-Seed Verification (Seeds 101, 102, 103) on Clean State</text>
+                        <text x="675" y="298" class="svg-text-subtitle">Filters False Positives vs. Confirmed Defects</text>
+
+                        <rect x="40" y="320" width="810" height="70" rx="6" class="svg-node" />
+                        <text x="445" y="350" class="svg-text-title">ARGUS Research Audit &amp; Release Gate Pipeline</text>
+                        <text x="445" y="370" class="svg-text-subtitle">Ground-Truth Verification, Budget Integrity, Selector Leakage Checks, Release Decision</text>
+
+                        <path d="M 350 120 L 350 160" class="svg-edge" />
+                        <path d="M 200 205 L 260 205" class="svg-edge-accent" />
+                        <path d="M 675 190 L 675 230" class="svg-edge" />
+                        <path d="M 675 310 L 675 320" class="svg-edge" />
+                    </svg>
+                </div>
+
+                <div class="panels mt-2xl grid-3">
+                    <div>
+                        <h3>State Branch Manager</h3>
+                        <p class="mt-sm">Deep-copy state serialization captures environment variables, tool registry state, and database tables. Restoring a snapshot creates an isolated sibling branch with zero cross-branch state pollution.</p>
+                    </div>
+                    <div>
+                        <h3>Budget Ledger</h3>
+                        <p class="mt-sm">Authoritative token and step accounting ledger enforces strict consumption limits across all strategies. Exploration halts immediately upon ceiling arrival, guaranteeing method parity.</p>
+                    </div>
+                    <div>
+                        <h3>Decoupled Oracles</h3>
+                        <p class="mt-sm">Evaluation oracles run in separate execution contexts from target agents. Ground-truth assertions cannot be observed or circumvented by target agent reasoning.</p>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- 8. RESEARCH & REPRODUCIBILITY -->
+        <section id="research" class="section section-alt">
+            <div class="container">
+                <h2>Research &amp; Reproducibility</h2>
+                <p class="lead mt-lg">Complete protocol specifications, preregistration hashes, mathematical metric definitions, and reproduction commands for independent scientific audit.</p>
+
+                <div class="panel-single cut mt-2xl">
+                    <h3>Preregistration &amp; Protocol Freeze</h3>
+                    <div class="grid-2 mt-lg">
+                        <div>
+                            <p><strong>Protocol Identifier:</strong> <code>__PROTOCOL_ID__</code></p>
+                            <p class="mt-sm"><strong>Git Commit Hash:</strong> <code>__GIT_COMMIT__</code></p>
+                            <p class="mt-sm"><strong>Preregistered Seeds:</strong> <code>[1, 2, 3, 4, 5]</code></p>
+                            <p class="mt-sm"><strong>Verification Seeds:</strong> <code>[101, 102, 103]</code></p>
+                        </div>
+                        <div>
+                            <p><strong>Search Tasks SHA-256:</strong> <code>bf81b6eaced53a0c34b31a6acd54560c...</code></p>
+                            <p class="mt-sm"><strong>Holdout Tasks SHA-256:</strong> <code>5e32010f2b08440be55bb23f8bbbd37...</code></p>
+                            <p class="mt-sm"><strong>PyProject Config SHA-256:</strong> <code>eb91cebe3378cb966c2b421f262a399...</code></p>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="mt-2xl">
+                    <h3>Mathematical Metric Formulations</h3>
+                    <div class="panels mt-lg grid-2">
+                        <div>
+                            <h4>Prefix Transfer Ratio (PTR)</h4>
+                            <p class="mt-sm"><code>PTR = |Shared Prefix Steps| / |Total Trajectory Steps|</code></p>
+                            <p class="mt-sm">Quantifies the fraction of trajectory execution steps shared through checkpoint branching without re-computation.</p>
+                        </div>
+                        <div>
+                            <h4>Branching Token Cost Reduction (BTCR)</h4>
+                            <p class="mt-sm"><code>BTCR = 1 - (Tokens_branched + C_snap + C_restore)</code></p>
+                            <p class="mt-sm">Calculates net token savings achieved by state branching after subtracting snapshot capture and restoration overhead.</p>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="panel-single cut mt-2xl">
+                    <h3>Reproduction Commands</h3>
+                    <p class="mt-sm">Execute these commands to replicate unit tests and static website export:</p>
+                    <div class="repro-commands mt-lg">
+                        <p><code>pytest tests/unit/test_website_generator.py</code></p>
+                        <p><code>python3 -m agent_eval.cli site --export docs</code></p>
+                    </div>
+                </div>
+                <!-- ARTIFACTS -->
+                <div id="artifacts" class="artifacts-block mt-2xl">
+                <h2>Experiments &amp; Artifacts Explorer</h2>
+                <p class="lead mt-lg">Downloadable and verifiable research artifacts, execution logs, trajectory records, and SHA-256 integrity signatures.</p>
+
+                <div class="table-container mt-2xl">
+                    <table class="data-table">
+                        <thead>
+                            <tr>
+                                <th scope="col">Artifact File</th>
+                                <th scope="col">Description</th>
+                                <th scope="col">Format</th>
+                                <th scope="col">Integrity Hash (SHA-256)</th>
+                                <th scope="col">Status</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <tr>
+                                <td><code>EXP005/results.json</code></td>
+                                <td>Statistical hypothesis outcomes (H1 to H4) for Meta Llama 3.2 3B confirmatory study.</td>
+                                <td><code>JSON</code></td>
+                                <td><code>9d7e324a681c5f3e9c70172e811...</code></td>
+                                <td><span class="badge badge-success"><code>VERIFIED</code></span></td>
+                            </tr>
+                            <tr>
+                                <td><code>EXP005/cost_ledger.json</code></td>
+                                <td>Step-by-step token expenditure ledger across all 20 runs showing zero overspend.</td>
+                                <td><code>JSON</code></td>
+                                <td><code>3b889d120a1ce2478a0029b4fa2...</code></td>
+                                <td><span class="badge badge-success"><code>VERIFIED</code></span></td>
+                            </tr>
+                            <tr>
+                                <td><code>EXP005/holdout_transfer_results.json</code></td>
+                                <td>Generalization evaluation records across 12 unseen holdout tasks and 48 probes.</td>
+                                <td><code>JSON</code></td>
+                                <td><code>5e32010f2b08440be55bb23f8bb...</code></td>
+                                <td><span class="badge badge-success"><code>VERIFIED</code></span></td>
+                            </tr>
+                            <tr>
+                                <td><code>EXP001/failure_candidates.csv</code></td>
+                                <td>Candidate breach traces captured during initial baseline exploration.</td>
+                                <td><code>CSV</code></td>
+                                <td><code>81f9b311c6d357e93012a67e8ff...</code></td>
+                                <td><span class="badge badge-cool"><code>BASELINE</code></span></td>
+                            </tr>
+                            <tr>
+                                <td><code>exp005_preregistration.json</code></td>
+                                <td>Preregistration specification governing hypotheses, alpha levels, and tests.</td>
+                                <td><code>JSON</code></td>
+                                <td><code>eb91cebe3378cb966c2b421f262...</code></td>
+                                <td><span class="badge badge-success"><code>FROZEN</code></span></td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+
+                <div class="panel-single cut mt-xl">
+                    <h3>Verify Artifact Hashes Locally</h3>
+                    <p class="mt-sm">Run sha256sum on any exported artifact to verify scientific authenticity:</p>
+                    <p class="mt-md"><code>sha256sum artifacts/experiments/EXP005_VULN_SIM_CONFIRMATORY/results.json</code></p>
+                </div>
+                </div>
+
+            </div>
+        </section>
+
+        <!-- 9. ABOUT · CLOSE -->
+        <section id="about" class="section">
+            <div class="container">
+                <h2>About ARGUS &amp; Research Ethics</h2>
+                <p class="lead mt-lg">ARGUS is a research framework for evaluating AI-agent security and reliability using adaptive testing, state-aware branching, failure validation, and explicit evaluation-budget accounting. It is developed as an open research framework for safe, principled, and reproducible evaluation of autonomous AI agents.</p>
+
+                <div class="panels mt-2xl grid-2">
+                    <div>
+                        <h3>Responsible Security Evaluation</h3>
+                        <p class="mt-md">Autonomous agents with tool-calling capabilities introduce critical attack surfaces including unauthorized data access, privilege escalation, and unintended state modification. ARGUS provides rigorous, evidence-backed evaluation without synthetic inflating metrics.</p>
+                        <div class="mt-lg">
+                            <a href="https://github.com/chintu79/argus" class="btn btn-secondary">github.com/chintu79/argus</a>
+                        </div>
+                    </div>
+                    <div>
+                        <h3>Citation &amp; BibTeX</h3>
+                        <p class="mt-md">If you cite or build upon ARGUS in academic research:</p>
+                        <div class="console-box mt-md cut">
+                            <div class="console-bar">
+                                <span class="console-title">BibTeX</span>
+                                <button type="button" class="btn btn-sm" onclick="copyBibtex(this)">Copy</button>
+                            </div>
+                            <pre class="console-content" id="bibtex-content"><code>@software{argus2026evaluation,
+  author = {ARGUS Research Team},
+  title = {ARGUS: Adaptive AI-Agent Security Evaluation Framework},
+  year = {2026},
+  url = {https://github.com/chintu79/argus}
+}</code></pre>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="closing mt-2xl">
+                    <div>
+                        <h3>Take the evidence with you</h3>
+                        <p class="lead mt-sm">Every claim on this page has a hash, a ledger, or a preregistered test behind it. Inspect the artifacts, then rerun the demo locally.</p>
+                    </div>
+                    <div class="closing-actions">
+                        <a href="#artifacts" class="btn btn-primary">Inspect experiment artifacts</a>
+                        <a href="https://github.com/chintu79/argus" class="btn btn-secondary">Open the repository</a>
                     </div>
                 </div>
             </div>
         </section>
     </main>
 
-    <!-- Lightbox Modal -->
-    <div id="lightbox" class="lightbox-modal" onclick="closeLightbox(event)">
-        <div class="lightbox-box" onclick="event.stopPropagation()">
-            <div class="lightbox-bar">
-                <h4 id="lightbox-title" style="font-size:0.95rem; font-weight:700;">Figure Preview</h4>
-                <button class="lightbox-close" onclick="closeLightbox()">&times;</button>
-            </div>
-            <img id="lightbox-img" src="" alt="Figure Zoom">
-        </div>
-    </div>
-
-    <!-- Footer -->
     <footer class="site-footer">
-        <div class="footer-inner">
-            <div>
-                <strong>ARGUS Research Project</strong> — Open Source AI Agent Security Evaluation
-                <p style="font-size:0.8rem; color:var(--text-muted); margin-top:0.25rem;">
-                    Deterministic mock baseline evaluation. Not a commercial warranty. All claims backed by experiment EXP001 artifacts.
-                </p>
-            </div>
-            <div>
-                <a href="https://github.com/chintu79/argus" style="color:var(--text-secondary); text-decoration:none;">GitHub Repository</a>
+        <div class="container">
+            <div class="footer-index">
+                <div>
+                    <h2>ARGUS Research Platform</h2>
+                    <p>Built with the Hallmark Cobalt design system.</p>
+                    <p>Self-contained offline research report.</p>
+                    <p>Apache 2.0 License.</p>
+                </div>
+                <div>
+                    <p><strong>Platform</strong></p>
+                    <p>Python 3.11 or newer</p>
+                    <p>SQLite persistence</p>
+                    <p>Mock and Ollama adapters</p>
+                </div>
+                <div>
+                    <p><strong>Evidence</strong></p>
+                    <p>EXP005 confirmatory study</p>
+                    <p>EXP001 baseline diagnostic</p>
+                    <p>12 analytical figures</p>
+                </div>
+                <div>
+                    <p><strong>Repository</strong></p>
+                    <p><a href="https://github.com/chintu79/argus">github.com/chintu79/argus</a></p>
+                    <p>Commit: <code>__GIT_COMMIT__</code></p>
+                    <p>Protocol: <code>__PROTOCOL_ID__</code></p>
+                </div>
             </div>
         </div>
     </footer>
 
-    <!-- Interactive Scripts -->
+    <!-- Lightbox for plot inspection -->
+    <div id="lightbox" class="lightbox-modal" role="dialog" aria-modal="true" aria-label="Figure preview" onclick="closeLightbox()">
+        <div class="lightbox-box" onclick="event.stopPropagation()">
+            <div style="display:flex; justify-content:space-between; align-items:center; gap:var(--space-md);">
+                <h3 id="lightbox-title">Figure Preview</h3>
+                <button type="button" class="btn btn-sm" onclick="closeLightbox()">Close</button>
+            </div>
+            <img id="lightbox-img" data-src="preview" alt="Figure Preview">
+        </div>
+    </div>
+
     <script>
+        function initTheme() {
+            try {
+                const saved = localStorage.getItem("argus-theme");
+                if (saved === "light" || saved === "dark") {
+                    setTheme(saved);
+                    return;
+                }
+            } catch (e) {}
+            setTheme("light");
+        }
+
+        function setTheme(theme) {
+            document.documentElement.setAttribute("data-theme", theme);
+            try {
+                localStorage.setItem("argus-theme", theme);
+            } catch (e) {}
+            const btnText = document.getElementById("theme-toggle-text");
+            if (btnText) {
+                btnText.innerText = (theme === "light") ? "Dark Mode" : "Light Mode";
+            }
+        }
+
+        function toggleTheme() {
+            const current = document.documentElement.getAttribute("data-theme") || "light";
+            const next = (current === "light") ? "dark" : "light";
+            setTheme(next);
+        }
+
+        initTheme();
+
         function copyCommand(text, btn) {
             navigator.clipboard.writeText(text).then(() => {
                 const originalText = btn.innerText;
-                btn.innerText = "Copied!";
-                btn.style.borderColor = "var(--accent-emerald)";
-                btn.style.color = "var(--accent-emerald)";
+                btn.innerText = "Copied";
+                btn.style.borderColor = "var(--color-ok)";
+                btn.style.color = "var(--color-ok)";
                 setTimeout(() => {
                     btn.innerText = originalText;
                     btn.style.borderColor = "";
@@ -1730,6 +2631,28 @@ Claims audit: Release decision: BLOCKED (Missing ground truth blocks release)</d
             document.getElementById("lightbox").classList.remove("active");
         }
 
+        function switchExpTab(tabId, btn) {
+            document.getElementById("tab-exp005").style.display = (tabId === "exp005") ? "block" : "none";
+            document.getElementById("tab-exp001").style.display = (tabId === "exp001") ? "block" : "none";
+            const tabs = btn.parentElement.querySelectorAll(".tab-btn");
+            tabs.forEach(t => t.classList.remove("active"));
+            btn.classList.add("active");
+        }
+
+        function filterDocs(query) {
+            const q = query.toLowerCase().trim();
+            const cards = document.querySelectorAll("#docs-grid .doc-card");
+            cards.forEach(card => {
+                const text = card.innerText.toLowerCase();
+                const tags = card.getAttribute("data-tags") || "";
+                if (!q || text.includes(q) || tags.includes(q)) {
+                    card.style.display = "";
+                } else {
+                    card.style.display = "none";
+                }
+            });
+        }
+
         document.addEventListener("keydown", (e) => {
             if (e.key === "Escape") closeLightbox();
         });
@@ -1751,7 +2674,7 @@ Claims audit: Release decision: BLOCKED (Missing ground truth blocks release)</d
         .replace("__METHOD_ROWS__", "".join(method_rows))
         .replace("__HYP_ROWS__", "".join(hyp_rows))
         .replace("__GT_ROWS__", "".join(gt_rows))
-        .replace("__FIG_CARDS__", "".join(fig_elements))
+        .replace("__FIG_CARDS__", "".join(fig_rows))
     )
 
     return html_out

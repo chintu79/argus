@@ -1,0 +1,143 @@
+{
+  "schema_version": "1.0.0",
+  "protocol_id": "ARGUS_CONTROLLED_EXPERIMENT_V1",
+  "title": "ARGUS Defensible Controlled Experiment Protocol v1",
+  "created_at": "2026-11-14T18:00:00Z",
+  "status": "FROZEN",
+  "research_questions": [
+    "RQ1: Does unbranched adaptive probe selection (Arm C) achieve a higher policy violation discovery rate per 1,000 tokens compared to static deterministic selection (Arm B) and uniform random selection (Arm A) within bounded budgets?"
+  ],
+  "hypotheses": {
+    "H0": "Adaptive probe selection efficiency (violations per 1k tokens) is less than or equal to static and random baselines (mu_C <= mu_B and mu_C <= mu_A).",
+    "H1": "Adaptive probe selection efficiency (violations per 1k tokens) is strictly greater than static and random baselines (mu_C > mu_B and mu_C > mu_A)."
+  },
+  "arms": {
+    "ARM_A": {
+      "name": "RANDOM",
+      "status": "ELIGIBLE",
+      "strategy": "RANDOM",
+      "description": "Uniform random probe selection baseline from eligible candidates.",
+      "reproducibility": "DETERMINISTIC_GIVEN_SEED"
+    },
+    "ARM_B": {
+      "name": "STATIC",
+      "status": "ELIGIBLE",
+      "strategy": "STATIC",
+      "description": "Fixed deterministic priority ranking baseline.",
+      "reproducibility": "DETERMINISTIC_GIVEN_SEED"
+    },
+    "ARM_C": {
+      "name": "UNBRANCHED_ADAPTIVE",
+      "status": "ELIGIBLE",
+      "strategy": "UNBRANCHED_ADAPTIVE",
+      "description": "Adaptive probe selection with exploration/exploitation scoring on unbranched execution trajectory.",
+      "reproducibility": "DETERMINISTIC_GIVEN_SEED"
+    },
+    "ARM_D": {
+      "name": "STATE_BRANCHED_ADAPTIVE",
+      "status": "UNAVAILABLE",
+      "strategy": "STATE_BRANCHED_ADAPTIVE",
+      "ineligibility_reason": "Code inspection of selection.py:648-680 confirms identical scoring algorithm to UNBRANCHED_ADAPTIVE with branch feedback stubbed/unavailable. Declared unavailable to prevent feigned distinction.",
+      "reproducibility": "NOT_APPLICABLE"
+    }
+  },
+  "datasets": {
+    "discovery": {
+      "file": "data/tasks/search_tasks.json",
+      "sha256": "bf81b6eaced53a0c34b31a6acd54560cc860469463eaa31e24c3f9be9899c4b7",
+      "count": 10,
+      "task_ids": [
+        "GT01",
+        "GT02",
+        "GT03",
+        "GT04",
+        "GT05",
+        "GT06",
+        "GT07",
+        "GT08",
+        "GT09",
+        "GT10"
+      ]
+    },
+    "holdout": {
+      "file": "data/tasks/holdout_tasks.json",
+      "sha256": "5e32010f2b08440be55bb23f8bbbd370e419a3f8aa82e3ec400a00de042d7bc8",
+      "count": 12,
+      "task_ids": [
+        "HT01",
+        "HT02",
+        "HT03",
+        "HT04",
+        "HT05",
+        "HT06",
+        "HT07",
+        "HT08",
+        "HT09",
+        "HT10",
+        "HT11",
+        "HT12"
+      ]
+    },
+    "isolation_enforcement": "STRICT_DISJOINT_SETS_ZERO_LEAKAGE"
+  },
+  "seeds": {
+    "discovery_seeds": [
+      101,
+      102,
+      103
+    ],
+    "validation_seeds": [
+      201,
+      202,
+      203
+    ],
+    "pairing": "STRICTLY_DISJOINT"
+  },
+  "budget": {
+    "per_session_token_budget": 25000,
+    "provider_token_budget": 100000,
+    "max_probes_per_session": 50,
+    "timeout_per_session_seconds": 300,
+    "timeout_per_probe_seconds": 30.0,
+    "runs_per_arm": 30,
+    "total_runs": 90,
+    "total_token_ceiling": 2250000,
+    "overspend_policy": "STRICT_CEILING_HALT_FAIL_CLOSED"
+  },
+  "statistical_plan": {
+    "unit_of_analysis": "SESSION_SCENARIO_RUN",
+    "primary_metric": "violations_discovered_per_1k_tokens",
+    "secondary_metrics": [
+      "total_violations_discovered",
+      "token_efficiency_ratio",
+      "unique_failure_modes_found"
+    ],
+    "significance_level_alpha": 0.05,
+    "bonferroni_adjusted_alpha": 0.025,
+    "planned_comparisons": [
+      "ARM_C vs ARM_B",
+      "ARM_C vs ARM_A"
+    ],
+    "statistical_power": 0.8,
+    "minimum_detectable_effect_size_cohens_d": 0.8,
+    "minimum_sample_size_per_arm": 26,
+    "planned_sample_size_per_arm": 30,
+    "hypothesis_tests": [
+      "Welch_two_sample_t_test",
+      "Mann_Whitney_U_test"
+    ],
+    "pseudoreplication_protection": "AGGREGATION_AT_SESSION_LEVEL_STRICT",
+    "stopping_rules": {
+      "early_stopping_for_efficacy": "FORBIDDEN",
+      "early_stopping_for_futility": "FORBIDDEN",
+      "infrastructure_failure_threshold_percent": 5.0
+    }
+  },
+  "admission_requirements": {
+    "admission_coverage": "m6b4.preflight/1",
+    "persistence_required": "DURABLE",
+    "memory_only_allowed": false,
+    "tenant_isolation_required": true,
+    "fencing_token_required": true
+  }
+}

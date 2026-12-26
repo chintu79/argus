@@ -1,0 +1,41 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  lint-and-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: uv sync --group dev
+
+      - name: Lint (ruff)
+        run: uv run ruff check src/
+
+      - name: Run core tests
+        run: >
+          uv run pytest -q
+          tests/unit/test_phase5_api.py
+          tests/unit/test_phase5_sdk.py
+          tests/unit/test_temporal_ltlf_engine.py
+          tests/unit/test_sequence_aware_tree_search.py
+          tests/unit/test_p5_6f6_6b_m2_ssrf.py
+          tests/integration/test_langgraph_adapter.py
+          tests/integration/test_phase5_sdk_pipeline.py
+          tests/security/test_f617_integrity_bypass.py
+
+      - name: Run custom agent SDK smoke example
+        run: uv run python examples/custom_agent/evaluate.py
+
+      - name: Check CLI diagnostics
+        run: uv run argus doctor

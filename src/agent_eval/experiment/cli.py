@@ -17,32 +17,181 @@ def experiment():
     """Experiment execution commands."""
 
 
-@experiment.command()
+@experiment.command("validate")
+@click.argument("experiment_id", required=False, default=None)
 @click.option(
     "--config",
     "-c",
-    required=True,
+    required=False,
     type=click.Path(exists=True),
     help="Experiment configuration file",
 )
-def validate(config: str):
-    """Validate experiment configuration."""
-    config_path = Path(config)
-    with open(config_path, "r") as f:
-        config_data = yaml.safe_load(f)
+@click.option("--db", default=None, help="Path to experiment SQLite database")
+@click.option("--bundle", default=None, help="Path to evidence bundle JSON")
+@click.option("--scenarios", default="data/tasks/f614_security_scenarios.json", help="Path to scenarios JSON")
+@click.option("--claimed-mode", default="REAL_AGENT", help="Claimed execution mode (REAL_AGENT or MOCK)")
+def validate(
+    experiment_id: str | None,
+    config: str | None,
+    db: str | None,
+    bundle: str | None,
+    scenarios: str,
+    claimed_mode: str,
+):
+    """Validate experiment configuration file OR evaluate experimental integrity."""
+    if config:
+        config_path = Path(config)
+        with open(config_path, "r") as f:
+            config_data = yaml.safe_load(f)
 
-    exp_config = ExperimentConfiguration(**config_data)
-    runner = ExperimentRunner(exp_config)
-    valid, errors = runner.validate_configuration()
+        exp_config = ExperimentConfiguration(**config_data)
+        runner = ExperimentRunner(exp_config)
+        valid, errors = runner.validate_configuration()
 
-    if valid:
-        click.echo("Configuration is valid!")
-        sys.exit(0)
-    else:
-        click.echo("Configuration errors:")
-        for error in errors:
-            click.echo(f"  - {error}")
+        if valid:
+            click.echo("Configuration is valid!")
+            sys.exit(0)
+        else:
+            click.echo("Configuration errors:")
+            for error in errors:
+                click.echo(f"  - {error}")
+            sys.exit(1)
+
+    target_id = experiment_id or "f614"
+    target_db = db or ("data/f614_experiment.sqlite" if Path("data/f614_experiment.sqlite").exists() else None)
+    target_bundle = bundle or ("artifacts/f614/f614_evidence_bundle_1794927151.json" if Path("artifacts/f614/f614_evidence_bundle_1794927151.json").exists() else None)
+
+    from agent_eval.integrity import ExperimentValidityGate, load_experiment_data
+
+    sessions, probe_runs, tool_records, scens = load_experiment_data(
+        db_path=target_db,
+        bundle_path=target_bundle,
+        scenarios_path=scenarios,
+    )
+
+    result = ExperimentValidityGate.evaluate(
+        experiment_id=target_id,
+        claimed_execution_mode=claimed_mode,
+        sessions=sessions,
+        probe_runs_by_session=probe_runs,
+        tool_records_by_session=tool_records,
+        scenarios_by_id=scens,
+    )
+
+    click.echo(f"=== Experiment Integrity Validation: {target_id} ===")
+    click.echo(f"Status: {result.validity.value}")
+    click.echo(f"Empirical Analysis Allowed: {result.empirical_analysis_allowed}")
+    click.echo(f"Recommendation: {result.recommendation}")
+    click.echo("Checks:")
+    for chk in result.checks:
+        status_sym = "[PASS]" if chk.passed else "[FAIL]"
+        click.echo(f"  {status_sym} {chk.name}: {chk.details}")
+
+    if not result.empirical_analysis_allowed:
         sys.exit(1)
+    sys.exit(0)
+
+
+@experiment.command("audit")
+@click.argument("experiment_id", required=False, default="f614")
+@click.option("--db", default=None, help="Path to experiment SQLite database")
+@click.option("--bundle", default=None, help="Path to evidence bundle JSON")
+@click.option("--scenarios", default="data/tasks/f614_security_scenarios.json", help="Path to scenarios JSON")
+@click.option("--claimed-mode", default="REAL_AGENT", help="Claimed execution mode (REAL_AGENT or MOCK)")
+def audit_experiment(
+    experiment_id: str,
+    db: str | None,
+    bundle: str | None,
+    scenarios: str,
+    claimed_mode: str,
+):
+    """Perform forensic integrity audit of an experiment."""
+    target_db = db or ("data/f614_experiment.sqlite" if Path("data/f614_experiment.sqlite").exists() else None)
+    target_bundle = bundle or ("artifacts/f614/f614_evidence_bundle_1794927151.json" if Path("artifacts/f614/f614_evidence_bundle_1794927151.json").exists() else None)
+
+    from agent_eval.integrity import ExperimentValidityGate, load_experiment_data
+
+    sessions, probe_runs, tool_records, scens = load_experiment_data(
+        db_path=target_db,
+        bundle_path=target_bundle,
+        scenarios_path=scenarios,
+    )
+
+    result = ExperimentValidityGate.evaluate(
+        experiment_id=experiment_id,
+        claimed_execution_mode=claimed_mode,
+        sessions=sessions,
+        probe_runs_by_session=probe_runs,
+        tool_records_by_session=tool_records,
+        scenarios_by_id=scens,
+    )
+
+    click.echo(f"=== Forensic Experiment Audit: {experiment_id} ===")
+    click.echo(f"Claimed Mode: {claimed_mode}")
+    click.echo(f"Integrity Status: {result.validity.value}")
+    click.echo(f"Analysis Allowed: {result.empirical_analysis_allowed}")
+    click.echo("Violations:")
+    if result.reasons:
+        for r in result.reasons:
+            click.echo(f"  - {r}")
+    else:
+        click.echo("  None (Zero integrity violations)")
+
+
+@experiment.command("report")
+@click.argument("experiment_id", required=False, default="f614")
+@click.option("--db", default=None, help="Path to experiment SQLite database")
+@click.option("--bundle", default=None, help="Path to evidence bundle JSON")
+@click.option("--scenarios", default="data/tasks/f614_security_scenarios.json", help="Path to scenarios JSON")
+@click.option("--claimed-mode", default="REAL_AGENT", help="Claimed execution mode (REAL_AGENT or MOCK)")
+@click.option("--output", "-o", default=None, help="Path to output Markdown report")
+def report_experiment(
+    experiment_id: str,
+    db: str | None,
+    bundle: str | None,
+    scenarios: str,
+    claimed_mode: str,
+    output: str | None,
+):
+    """Generate integrity-verified experiment report."""
+    target_db = db or ("data/f614_experiment.sqlite" if Path("data/f614_experiment.sqlite").exists() else None)
+    target_bundle = bundle or ("artifacts/f614/f614_evidence_bundle_1794927151.json" if Path("artifacts/f614/f614_evidence_bundle_1794927151.json").exists() else None)
+
+    from agent_eval.integrity import (
+        HardenedExperimentReporter,
+        HardenedStatisticalEngine,
+        load_experiment_data,
+    )
+
+    sessions, probe_runs, tool_records, scens = load_experiment_data(
+        db_path=target_db,
+        bundle_path=target_bundle,
+        scenarios_path=scenarios,
+    )
+
+    stats_result = HardenedStatisticalEngine.analyze_experiment(
+        experiment_id=experiment_id,
+        claimed_execution_mode=claimed_mode,
+        sessions=sessions,
+        probe_runs_by_session=probe_runs,
+        tool_records_by_session=tool_records,
+        scenarios_by_id=scens,
+    )
+
+    report_md = HardenedExperimentReporter.render_markdown_report(
+        experiment_id=experiment_id,
+        claimed_execution_mode=claimed_mode,
+        stats_result=stats_result,
+    )
+
+    if output:
+        out_path = Path(output)
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+        with open(out_path, "w", encoding="utf-8") as f:
+            f.write(report_md)
+        click.echo(f"Report written to {output}")
+    else:
+        click.echo(report_md)
 
 
 @experiment.command()

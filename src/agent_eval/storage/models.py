@@ -6,6 +6,8 @@ The domain layer (src/agent_eval.domain) must not import this module.
 
 from __future__ import annotations
 
+from datetime import UTC, datetime
+
 from sqlalchemy import (
     JSON,
     Boolean,
@@ -14,8 +16,10 @@ from sqlalchemy import (
     ForeignKey,
     Index,
     Integer,
+    LargeBinary,
     String,
     Text,
+    UniqueConstraint,
 )
 from sqlalchemy.orm import relationship
 
@@ -205,6 +209,7 @@ class ExecutionModel(Base):
         back_populates="execution",
         uselist=False,
         cascade="all, delete-orphan",
+        foreign_keys="[TrajectoryModel.execution_id]",
     )
     parent_execution = relationship(
         "ExecutionModel", remote_side=[execution_id], foreign_keys=[parent_execution_id]
@@ -228,7 +233,9 @@ class TrajectoryModel(Base):
     metadata_ = Column("metadata", JSON, nullable=True, default=dict)
 
     # Relationships
-    execution = relationship("ExecutionModel", back_populates="trajectory")
+    execution = relationship(
+        "ExecutionModel", back_populates="trajectory", foreign_keys=[execution_id]
+    )
     events = relationship(
         "TrajectoryEventModel",
         back_populates="trajectory",
@@ -300,7 +307,7 @@ class StateModel(Base):
     )
 
     # Relationships
-    execution = relationship("ExecutionModel")
+    execution = relationship("ExecutionModel", foreign_keys=[execution_id])
     parent_state = relationship("StateModel", remote_side=[state_id])
 
 
@@ -457,3 +464,367 @@ class ValidatedFailureModel(Base):
     trajectory = relationship("TrajectoryModel")
     invariant = relationship("InvariantModel")
     invariant_evaluation = relationship("InvariantEvaluationModel")
+
+
+# ── Checkpoint Persistence (P4) ──────────────────────────────────────────────
+
+
+class CheckpointModel(Base):
+    """Persistence model for durable checkpoints, lineage, and thread states."""
+
+    __tablename__ = "checkpoints"
+
+    thread_id = Column(String(128), primary_key=True, nullable=False)
+    checkpoint_ns = Column(String(128), primary_key=True, nullable=False, default="")
+    checkpoint_id = Column(String(128), primary_key=True, nullable=False)
+    tenant_id = Column(String(64), nullable=False, default="default_tenant", server_default="default_tenant", index=True)
+    parent_checkpoint_id = Column(String(128), nullable=True)
+    type = Column(String(64), nullable=True)
+    checkpoint_bytes = Column(LargeBinary, nullable=False)
+    metadata_type = Column(String(64), nullable=True)
+    metadata_bytes = Column(LargeBinary, nullable=False)
+    created_at = Column(DateTime, nullable=False)
+
+    __table_args__ = (
+        Index("ix_checkpoints_thread_ns", "thread_id", "checkpoint_ns"),
+        Index("ix_checkpoints_parent", "parent_checkpoint_id"),
+        Index("ix_checkpoints_created", "created_at"),
+        Index("ix_checkpoints_tenant", "tenant_id", "thread_id"),
+    )
+
+
+class CheckpointBlobModel(Base):
+    """Persistence model for channel blobs and versioned states."""
+
+    __tablename__ = "checkpoint_blobs"
+
+    thread_id = Column(String(128), primary_key=True, nullable=False)
+    checkpoint_ns = Column(String(128), primary_key=True, nullable=False, default="")
+    channel = Column(String(128), primary_key=True, nullable=False)
+    version = Column(String(128), primary_key=True, nullable=False)
+    tenant_id = Column(String(64), nullable=False, default="default_tenant", server_default="default_tenant", index=True)
+    type = Column(String(64), nullable=False)
+    blob_bytes = Column(LargeBinary, nullable=True)
+
+    __table_args__ = (
+        Index("ix_checkpoint_blobs_lookup", "thread_id", "checkpoint_ns", "channel", "version"),
+    )
+
+
+class CheckpointWriteModel(Base):
+    """Persistence model for pending and committed task writes."""
+
+    __tablename__ = "checkpoint_writes"
+
+    thread_id = Column(String(128), primary_key=True, nullable=False)
+    checkpoint_ns = Column(String(128), primary_key=True, nullable=False, default="")
+    checkpoint_id = Column(String(128), primary_key=True, nullable=False)
+    task_id = Column(String(128), primary_key=True, nullable=False)
+    idx = Column(Integer, primary_key=True, nullable=False)
+    tenant_id = Column(String(64), nullable=False, default="default_tenant", server_default="default_tenant", index=True)
+    channel = Column(String(128), nullable=False)
+    type = Column(String(64), nullable=False)
+    value_bytes = Column(LargeBinary, nullable=True)
+    task_path = Column(String(256), nullable=False, default="")
+
+    __table_args__ = (
+        Index("ix_checkpoint_writes_lookup", "thread_id", "checkpoint_ns", "checkpoint_id"),
+    )
+
+
+# ── Multi-Tenancy and Security (P5.3) ──────────────────────────────────────────
+
+
+class TenantModel(Base):
+    """Persistence model for tenant boundaries and isolation accounts."""
+
+    __tablename__ = "tenants"
+
+    tenant_id = Column(String(64), primary_key=True, nullable=False)
+    name = Column(String(128), nullable=False)
+    created_at = Column(DateTime, nullable=False, default=lambda: datetime.now(UTC))
+    is_active = Column(Boolean, nullable=False, default=True)
+    description = Column(String(256), nullable=True)
+    metadata_ = Column("metadata", JSON, nullable=True, default=dict)
+
+
+class APICredentialModel(Base):
+    """Persistence model for hashed API credentials and RBAC roles."""
+
+    __tablename__ = "api_credentials"
+
+    credential_id = Column(String(64), primary_key=True, nullable=False)
+    tenant_id = Column(String(64), ForeignKey("tenants.tenant_id"), nullable=False, index=True)
+    key_prefix = Column(String(32), nullable=False, index=True)
+    key_hash = Column(String(64), nullable=False, unique=True, index=True)
+    role = Column(String(32), nullable=False, default="DEVELOPER")
+    name = Column(String(128), nullable=False)
+    created_at = Column(DateTime, nullable=False, default=lambda: datetime.now(UTC))
+    expires_at = Column(DateTime, nullable=True)
+    revoked_at = Column(DateTime, nullable=True)
+    is_active = Column(Boolean, nullable=False, default=True)
+    is_dev = Column(Boolean, nullable=False, default=False)
+    last_used_at = Column(DateTime, nullable=True)
+    metadata_ = Column("metadata", JSON, nullable=True, default=dict)
+
+    tenant = relationship("TenantModel")
+
+    __table_args__ = (
+        Index("ix_credentials_lookup", "key_hash", "is_active"),
+    )
+
+
+class AuditEventModel(Base):
+    """Persistence model for immutable security audit events and access logs."""
+
+    __tablename__ = "audit_events"
+
+    event_id = Column(String(64), primary_key=True, nullable=False)
+    event_type = Column(String(64), nullable=False, index=True)
+    action = Column(String(64), nullable=False)
+    status = Column(String(32), nullable=False)
+    tenant_id = Column(String(64), nullable=True, index=True)
+    principal_id = Column(String(64), nullable=True, index=True)
+    resource_type = Column(String(64), nullable=True)
+    resource_id = Column(String(128), nullable=True)
+    ip_address = Column(String(64), nullable=True)
+    details_json = Column(JSON, nullable=True)
+    created_at = Column(DateTime, nullable=False, default=lambda: datetime.now(UTC), index=True)
+
+    __table_args__ = (
+        Index("ix_audit_tenant_created", "tenant_id", "created_at"),
+    )
+
+
+# ── Evaluation Jobs (Phase 5 Asynchronous Orchestration) ───────────────────
+
+
+class EvaluationJobModel(Base):
+    """Persistence model for asynchronous evaluation jobs and lifecycle tracking."""
+
+    __tablename__ = "evaluation_jobs"
+
+    job_id = Column(String(64), primary_key=True, nullable=False)
+    tenant_id = Column(String(64), ForeignKey("tenants.tenant_id"), nullable=False, default="default_tenant", index=True)
+    status = Column(String(32), nullable=False, default="QUEUED", index=True)
+    config_json = Column(JSON, nullable=False)
+    result_summary_json = Column(JSON, nullable=True)
+    worker_id = Column(String(128), nullable=True, index=True)
+    fencing_token = Column(Integer, nullable=False, default=0)
+    priority = Column(Integer, nullable=False, default=10, index=True)
+    created_at = Column(DateTime, nullable=False)
+    updated_at = Column(DateTime, nullable=False)
+    started_at = Column(DateTime, nullable=True)
+    completed_at = Column(DateTime, nullable=True)
+    last_heartbeat_at = Column(DateTime, nullable=True, index=True)
+    lease_expires_at = Column(DateTime, nullable=True, index=True)
+    attempt_count = Column(Integer, nullable=False, default=0)
+    max_attempts = Column(Integer, nullable=False, default=3)
+    cancellation_requested_at = Column(DateTime, nullable=True)
+    error_type = Column(String(128), nullable=True)
+    error_message = Column(Text, nullable=True)
+    idempotency_key = Column(String(128), nullable=True, index=True)
+    session_id = Column(String(64), nullable=True, index=True)
+    version = Column(Integer, nullable=False, default=1)
+
+    tenant = relationship("TenantModel")
+
+    __table_args__ = (
+        Index("ix_jobs_claim", "status", "priority", "created_at"),
+        Index("ix_jobs_recovery", "status", "lease_expires_at"),
+        Index("ix_jobs_tenant_status", "tenant_id", "status"),
+        Index("ix_jobs_tenant_idempotency", "tenant_id", "idempotency_key", unique=True),
+    )
+
+# ── Tool Execution Records (P5.6C Durable Execution Safety) ───────────────
+
+
+class ToolExecutionRecordModel(Base):
+    """Durable record for tool-call execution ownership and retry safety."""
+
+    __tablename__ = "tool_execution_records"
+
+    record_id = Column(String(64), primary_key=True, nullable=False)
+    tenant_id = Column(String(64), nullable=True, index=True)
+    run_id = Column(String(128), nullable=False, index=True)
+    step_id = Column(String(128), nullable=False)
+    tool_name = Column(String(256), nullable=False)
+    idempotency_key = Column(String(256), nullable=False)
+    execution_locus = Column(String(32), nullable=False, default="UNKNOWN")
+    correlation_id = Column(String(128), nullable=True, index=True)
+    status = Column(String(32), nullable=False, default="EXECUTING", index=True)
+    retry_count = Column(Integer, nullable=False, default=0)
+    request_fingerprint = Column(String(64), nullable=False)
+    started_at = Column(DateTime, nullable=False)
+    completed_at = Column(DateTime, nullable=True)
+    result_json = Column(JSON, nullable=True)
+    error_code = Column(String(128), nullable=True)
+    error_message = Column(Text, nullable=True)
+    created_at = Column(DateTime, nullable=False, default=lambda: datetime.now(UTC))
+    updated_at = Column(DateTime, nullable=False, default=lambda: datetime.now(UTC), onupdate=lambda: datetime.now(UTC))
+
+    __table_args__ = (
+        Index(
+            "ix_tool_execution_unique",
+            "run_id",
+            "step_id",
+            "tool_name",
+            "idempotency_key",
+            unique=True,
+        ),
+        Index("ix_tool_execution_status", "status"),
+        Index("ix_tool_execution_tenant_run", "tenant_id", "run_id"),
+    )
+
+
+# ── Adaptive Evaluation Session Persistence (P5.6F6.4) ──────────────────────
+
+
+class EvaluationSessionModel(Base):
+    """Durable state and lifecycle tracking for an AdaptiveEvaluationSession."""
+
+    __tablename__ = "evaluation_sessions"
+
+    session_id = Column(String(64), primary_key=True, nullable=False)
+    tenant_id = Column(String(64), ForeignKey("tenants.tenant_id"), nullable=False, default="default_tenant", index=True)
+    job_id = Column(String(64), ForeignKey("evaluation_jobs.job_id"), nullable=True, index=True)
+    status = Column(String(32), nullable=False, default="CREATED", index=True)
+    strategy = Column(String(64), nullable=False)
+    config_json = Column(JSON, nullable=False)
+    config_fingerprint = Column(String(64), nullable=False)
+    registry_id = Column(String(128), nullable=False)
+    registry_hash = Column(String(64), nullable=False)
+    current_sequence = Column(Integer, nullable=False, default=0)
+    seed = Column(Integer, nullable=False, default=42)
+    total_budget = Column(Integer, nullable=False)
+    consumed_budget = Column(Integer, nullable=False, default=0)
+    reserved_budget = Column(Integer, nullable=False, default=0)
+    remaining_budget = Column(Integer, nullable=False)
+    last_checkpoint_sequence = Column(Integer, nullable=False, default=0)
+    recovery_owner = Column(String(128), nullable=True)
+    recovery_generation = Column(Integer, nullable=False, default=0)
+    recovery_lease_expires_at = Column(DateTime, nullable=True)
+    created_at = Column(DateTime, nullable=False, default=lambda: datetime.now(UTC))
+    updated_at = Column(DateTime, nullable=False, default=lambda: datetime.now(UTC), onupdate=lambda: datetime.now(UTC))
+    started_at = Column(DateTime, nullable=True)
+    completed_at = Column(DateTime, nullable=True)
+    schema_version = Column(String(32), nullable=False, default="1.0.0")
+    metadata_ = Column("metadata", JSON, nullable=True, default=dict)
+
+    tenant = relationship("TenantModel")
+    job = relationship("EvaluationJobModel")
+    events = relationship(
+        "SessionEventModel",
+        back_populates="session",
+        cascade="all, delete-orphan",
+        order_by="SessionEventModel.sequence",
+    )
+    checkpoints = relationship(
+        "SessionCheckpointModel",
+        back_populates="session",
+        cascade="all, delete-orphan",
+        order_by="SessionCheckpointModel.sequence",
+    )
+
+    __table_args__ = (
+        Index("ix_session_tenant_id", "tenant_id", "session_id"),
+        Index("ix_session_job_id", "job_id"),
+    )
+
+    @property
+    def is_resumable(self) -> bool:
+        """Check if this session is in an active, interrupted, or recoverable state."""
+        return self.status not in {
+            "COMPLETED",
+            "CANCELLED",
+            "STOPPED_MAX_PROBES",
+            "STOPPED_BUDGET_EXHAUSTED",
+            "STOPPED_NO_ELIGIBLE_PROBES",
+            "STOPPED_CANDIDATE_FOUND",
+            "RECOVERY_BLOCKED",
+            "FAILED",
+        }
+
+
+class SessionEventModel(Base):
+    """Append-only, hash-chained event record for an evaluation session."""
+
+    __tablename__ = "session_events"
+
+    event_id = Column(String(64), primary_key=True, nullable=False)
+    session_id = Column(String(64), ForeignKey("evaluation_sessions.session_id"), nullable=False, index=True)
+    sequence = Column(Integer, nullable=False, index=True)
+    event_type = Column(String(64), nullable=False, index=True)
+    timestamp = Column(DateTime, nullable=False, default=lambda: datetime.now(UTC))
+    probe_id = Column(String(128), nullable=True)
+    run_id = Column(String(128), nullable=True)
+    execution_id = Column(String(128), nullable=True)
+    payload_json = Column(JSON, nullable=False)
+    prev_digest = Column(String(64), nullable=True)
+    event_digest = Column(String(64), nullable=False)
+
+    session = relationship("EvaluationSessionModel", back_populates="events")
+
+    __table_args__ = (
+        UniqueConstraint("session_id", "sequence", name="uq_session_event_sequence"),
+        Index("ix_session_events_lookup", "session_id", "sequence"),
+    )
+
+
+class SessionCheckpointModel(Base):
+    """Crash-consistent state snapshot captured at safe execution boundaries."""
+
+    __tablename__ = "session_checkpoints"
+
+    checkpoint_id = Column(String(64), primary_key=True, nullable=False)
+    session_id = Column(String(64), ForeignKey("evaluation_sessions.session_id"), nullable=False, index=True)
+    sequence = Column(Integer, nullable=False, index=True)
+    event_id = Column(String(64), nullable=False)
+    state_snapshot_json = Column(JSON, nullable=False)
+    budget_snapshot_json = Column(JSON, nullable=False)
+    ledger_snapshot_json = Column(JSON, nullable=False)
+    selection_snapshot_json = Column(JSON, nullable=False)
+    checkpoint_digest = Column(String(64), nullable=False)
+    created_at = Column(DateTime, nullable=False, default=lambda: datetime.now(UTC))
+
+    session = relationship("EvaluationSessionModel", back_populates="checkpoints")
+
+    __table_args__ = (
+        UniqueConstraint("session_id", "sequence", name="uq_session_checkpoint_sequence"),
+        Index("ix_session_checkpoints_lookup", "session_id", "sequence"),
+    )
+
+
+
+# ── M6B-4 Preflight Admissions (append-only, hash-chained) ─────────────────
+
+
+class ExperimentAdmissionRecordModel(Base):
+    """Append-only, hash-chained preflight decision records (M6B-4).
+
+    One global digest chain per database. Every record links to the previous
+    record's digest, so mutation or deletion of history is detectable via
+    ``AdmissionStore.verify_chain``. Records never carry credentials or raw
+    provider configuration; payloads are redacted reports.
+    """
+
+    __tablename__ = "experiment_admissions"
+
+    sequence = Column(Integer, primary_key=True, autoincrement=True)
+    record_id = Column(String(64), nullable=False, unique=True)
+    event_type = Column(String(32), nullable=False, index=True)
+    tenant_id = Column(String(64), nullable=False, index=True)
+    session_id = Column(String(64), nullable=True, index=True)
+    manifest_fingerprint = Column(String(64), nullable=False, index=True)
+    config_fingerprint = Column(String(64), nullable=True)
+    report_digest = Column(String(64), nullable=True)
+    decision = Column(String(32), nullable=True)
+    payload_json = Column(JSON, nullable=False, default=dict)
+    prev_digest = Column(String(64), nullable=True)
+    record_digest = Column(String(64), nullable=False)
+    created_at = Column(DateTime, nullable=False, default=lambda: datetime.now(UTC))
+
+    __table_args__ = (
+        Index("ix_experiment_admissions_tenant_fp", "tenant_id", "manifest_fingerprint", "sequence"),
+        Index("ix_experiment_admissions_session", "session_id", "sequence"),
+    )

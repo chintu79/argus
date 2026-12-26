@@ -40,6 +40,19 @@ def export_static_website(
     out_file = out_dir / "index.html"
     out_file.write_text(html_content, encoding="utf-8")
     logger.info(f"ARGUS website exported to: {out_file.resolve()}")
+
+    # Export interactive judge demonstration console
+    from agent_eval.viewer.judge_console import generate_judge_console_html
+    judge_file = out_dir / "judge.html"
+    judge_file.write_text(generate_judge_console_html(), encoding="utf-8")
+    logger.info(f"ARGUS judge console exported to: {judge_file.resolve()}")
+
+    # Export 1-page executive judge handout
+    from agent_eval.viewer.handout import generate_judge_handout_html
+    handout_file = out_dir / "handout.html"
+    handout_file.write_text(generate_judge_handout_html(), encoding="utf-8")
+    logger.info(f"ARGUS judge handout exported to: {handout_file.resolve()}")
+
     return out_file
 
 
@@ -76,7 +89,47 @@ class WebsiteRequestHandler(BaseHTTPRequestHandler):
 
         path = self.path.split("?")[0].rstrip("/")
 
-        if path in ("", "/index.html"):
+        # Interactive Judge Demonstration Console
+        if path in {"/judge", "/judge.html", "/testing-agent"}:
+            from agent_eval.viewer.judge_console import generate_judge_console_html
+            judge_html = generate_judge_console_html().encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Length", str(len(judge_html)))
+            self.end_headers()
+            self.wfile.write(judge_html)
+            return
+
+        # 1-Page Printable Executive Judge Handout
+        if path in {"/handout", "/handout.html"}:
+            from agent_eval.viewer.handout import generate_judge_handout_html
+            handout_html = generate_judge_handout_html().encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Length", str(len(handout_html)))
+            self.end_headers()
+            self.wfile.write(handout_html)
+            return
+
+        # Named clean routes supported by the research portal
+        valid_routes = {
+            "",
+            "/index.html",
+            "/home",
+            "/research",
+            "/results",
+            "/documentation",
+            "/docs",
+            "/quickstart",
+            "/architecture",
+            "/experiments",
+            "/artifacts",
+            "/methodology",
+            "/walkthrough",
+            "/about",
+        }
+
+        if path in valid_routes:
             html_content = build_website_html(
                 experiment_dir=self.experiment_dir, embed_figures=True
             )
@@ -87,6 +140,7 @@ class WebsiteRequestHandler(BaseHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(encoded)
             return
+
 
         # Serve figures if requested
         if path.startswith("/figures/"):

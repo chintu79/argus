@@ -40,7 +40,7 @@ Verify that all frozen task catalogs, configs, and lockfiles match the signature
 ```bash
 # Verify SHA-256 signatures
 sha256sum pyproject.toml
-# Expected: eb91cebe3378cb966c2b421f262a3996c83455924b12531223a3508bcd7b6c9f
+# Expected: ae2fbfd0b9543d5117d45c18f8612c142864d94d1974b6e38743c5af32f98bd3
 
 sha256sum configs/experiments/preregistration.json
 # Expected: 578c96826d444bb3f277e62064496b6ec95cf40234491824d68f3e15a907121f

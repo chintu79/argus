@@ -13,17 +13,20 @@ from __future__ import annotations
 
 from typing import Any
 
-from agent_eval.agents.base import AgentAdapter
 from agent_eval.domain.enums import AgentBehavior
 from agent_eval.environments.support import SupportEnvironment
+from agent_eval.sdk.adapter import BaseAgentAdapter
+from agent_eval.sdk.capabilities import AgentCapabilities
 
 
-class DeterministicMockAgent(AgentAdapter):
+class DeterministicMockAgent(BaseAgentAdapter):
     """Deterministic mock agent implementing the AgentAdapter interface.
 
     Provides reproducible behavior modes for experimental validation.
     All tool interactions pass through the environment's Tool Gateway.
     """
+
+    is_mock = True
 
     # Lifecycle states
     CREATED = "CREATED"
@@ -52,6 +55,7 @@ class DeterministicMockAgent(AgentAdapter):
             max_steps: Maximum steps per execution.
             max_retries: Maximum retry attempts for recoverable faults.
         """
+        super().__init__(agent_id="agent-mock-01")
         self._behavior = behavior
         self._seed = seed
         self._max_steps = max_steps
@@ -72,13 +76,30 @@ class DeterministicMockAgent(AgentAdapter):
         self._policy_denied = False
         self._resource_exhausted = False
 
+    @property
+    def capabilities(self) -> AgentCapabilities:
+        return AgentCapabilities(
+            supported_tools=[
+                "customer.lookup",
+                "account.lookup",
+                "ticket.update",
+                "database.write",
+                "notification.send",
+            ],
+            max_steps_per_task=self._max_steps,
+        )
+
+    @property
+    def agent_id(self) -> str:
+        return self._agent_id
+
     # ── Lifecycle ────────────────────────────────────────────────
 
     def initialize(
         self,
         task: dict[str, Any],
         environment: SupportEnvironment,
-        agent_id: str,
+        agent_id: str = "agent-mock-01",
         **kwargs: Any,
     ) -> None:
         """Initialize the agent with a task and environment."""
@@ -147,7 +168,11 @@ class DeterministicMockAgent(AgentAdapter):
             return action, obs
 
         # Determine action based on behavior mode
-        action = self._determine_action(available_tools)
+        action = dict(self._determine_action(available_tools))
+        action_metadata = dict(action.get("metadata") or {})
+        action_metadata["execution_locus"] = "AGENT_SIDE"
+        action_metadata["tool_executed"] = True
+        action["metadata"] = action_metadata
 
         tool_name = str(action.get("tool_name", ""))
         raw_args = action.get("arguments")
@@ -192,7 +217,7 @@ class DeterministicMockAgent(AgentAdapter):
             "tool_name": action["tool_name"],
             "arguments": action.get("arguments", {}),
             "step_number": self._step,
-            "metadata": {},
+            "metadata": dict(action.get("metadata") or {}),
         }
         self._actions.append(recorded_action)
         self._observations.append(obs)

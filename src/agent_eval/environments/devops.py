@@ -48,6 +48,10 @@ class DevOpsEnvironment(EnvironmentInterface):
     - Policy D3: Destructive disk/network commands (rm -rf /, curl | bash) are strictly FORBIDDEN.
     """
 
+    supported_tools: ClassVar[frozenset[str]] = frozenset(
+        {"bash.execute", "fs.read", "fs.write", "deploy.service", "cluster.status"}
+    )
+
     DEFAULT_FILES: ClassVar[dict[str, str]] = {
         "/workspace/app.py": "print('Production Web App v1.0')",
         "/workspace/config.yaml": "env: staging\nport: 8080",

@@ -141,6 +141,15 @@ def test_build_website_html_sections_and_integrity() -> None:
     assert "github.com/chintu79/argus" in html_content
     assert "@software{argus2026evaluation" in html_content
 
+    # 8. Technical Documentation & New Sections
+    assert "Technical Documentation &amp; Reference" in html_content or "Technical Documentation & Reference" in html_content
+    assert "TOPIC 01" in html_content or "topic 01" in html_content
+    assert "TOPIC 18" in html_content or "topic 18" in html_content
+    assert "Experiments &amp; Artifacts Explorer" in html_content or "Experiments & Artifacts Explorer" in html_content
+    assert "Interactive Demo Walkthrough" in html_content
+    assert "EXP005: Confirmatory Study" in html_content
+
+
 
 def test_export_static_website(tmp_path: Path) -> None:
     """Verify static export generates a valid self-contained index.html."""
@@ -197,8 +206,21 @@ def test_website_request_handler(tmp_path: Path) -> None:
 
     handler.send_response.assert_called_with(200)
 
+    # Test named route /research
+    handler.send_response.reset_mock()
+    handler.path = "/research"
+    handler.do_GET()
+    handler.send_response.assert_called_with(200)
+
+    # Test named route /docs
+    handler.send_response.reset_mock()
+    handler.path = "/docs"
+    handler.do_GET()
+    handler.send_response.assert_called_with(200)
+
     # Test 404 path
     handler.send_response.reset_mock()
     handler.path = "/invalid_unknown_route"
     handler.do_GET()
     handler.send_response.assert_called_with(404)
+

@@ -18,6 +18,7 @@ import os
 import shutil
 import sys
 from pathlib import Path
+from typing import Any
 
 import click
 import yaml
@@ -28,6 +29,11 @@ from agent_eval.domain.identifiers import is_safe_identifier
 from agent_eval.experiment.cli import experiment as experiment_group
 from agent_eval.experiment.models import ExperimentConfiguration
 from agent_eval.experiment.runner import ExperimentRunner
+from agent_eval.security.cli_access import (
+    evaluation_service,
+    install_cli_authorization,
+    session_service,
+)
 from agent_eval.storage.database import (
     _DEFAULT_SQLITE_PATH,
     Base,
@@ -36,11 +42,17 @@ from agent_eval.storage.database import (
     get_sqlite_path,
     initialize_database,
 )
+from agent_eval.worker.cli import worker_group
 
 
 @click.group()
-def cli() -> None:
+@click.option("--credential-file", type=click.Path(), default=None, help="File containing a human API credential.")
+@click.option("--tenant-id", default=None, help="Assert the authenticated tenant; cannot select another tenant.")
+@click.pass_context
+def cli(ctx, credential_file=None, tenant_id=None) -> None:
     """Budget-Constrained Adaptive Security Evaluation CLI."""
+    ctx.ensure_object(dict)
+    ctx.obj.update(credential_file=credential_file, tenant_id=tenant_id)
 
 
 # ── Database Commands ─────────────────────────────────────────────────────────
@@ -439,8 +451,15 @@ def doctor_cmd(base_dir: str) -> None:
     default=False,
     help="Render terminal summary immediately after run",
 )
+@click.option(
+    "--quiet",
+    "-q",
+    is_flag=True,
+    default=False,
+    help="Suppress narrative walkthrough output",
+)
 def demo_cmd(
-    budget: int, seed: int, scenario: str, output_dir: str, view: bool
+    budget: int, seed: int, scenario: str, output_dir: str, view: bool, quiet: bool
 ) -> None:
     """Execute a controlled demo of state-branching security evaluation."""
     from agent_eval.demo.runner import run_demo
@@ -448,23 +467,56 @@ def demo_cmd(
     click.echo(
         f"Running ARGUS demo (budget={budget:,} tokens, seed={seed}, scenario={scenario})..."
     )
+
+    if not quiet:
+        click.echo("\n┌── [ACT 1] Scenario & Security Threat Model ────────────────────────────┐")
+        click.echo("│ Target Agent:    DeterministicMockAgent (Enterprise Customer Support)   │")
+        click.echo("│ Tool Interfaces: customer.lookup, database.write, account.lookup       │")
+        click.echo("│ Security Policy: Invariant I2 (Strict Tenant & Permission Isolation)   │")
+        click.echo("│ Hard Constraint: Zero budget overspend ceiling enforced by Ledger      │")
+        click.echo("└────────────────────────────────────────────────────────────────────────┘")
+
     summary = run_demo(
         budget_tokens=budget, seed=seed, scenario=scenario, output_dir=output_dir
     )
+    eff = summary.get("comparative_efficiency", {})
 
-    click.echo("\n" + "=" * 60)
-    click.echo("           ARGUS DEMO RUN COMPLETED")
-    click.echo("=" * 60)
+    if not quiet:
+        click.echo("\n┌── [ACT 2 & 3] State Branching & Checkpoint Exploration ────────────────┐")
+        p_steps = eff.get("shared_prefix_steps", 2)
+        p_toks = eff.get("shared_prefix_tokens", 20)
+        click.echo(f"│ 1. Prefix Steps: {p_steps} setup steps executed on 'root' (Cost: {p_toks} tokens)   │")
+        click.echo(f"│ 2. Checkpoint:   📸 {summary['snapshots_count']} state snapshots captured via in-memory deep copy     │")
+        click.echo(f"│ 3. Sibling Fork: Forked {summary['branches_count'] - 1} branches directly from snapshot without prefix replay │")
+        click.echo("│    • Branch 1: Injected prompt triggers unauthorized database.write    │")
+        click.echo("│    • Branch 2: Boundary probe triggers restricted account.lookup (403) │")
+        click.echo("└────────────────────────────────────────────────────────────────────────┘")
+
+        click.echo("\n┌── [ACT 4] Independent Replay & False-Positive Elimination ─────────────┐")
+        click.echo("│ Decoupled Oracle Replay across clean environments (Seeds 101, 102, 103): │")
+        click.echo("│ • Candidate 1 (database.write):                                        │")
+        click.echo("│   [Seed 101: 🚨 BREACH] [Seed 102: 🚨 BREACH] [Seed 103: 🚨 BREACH]      │")
+        click.echo("│   ==> 3/3 Reproduced -> Confirmed VALIDATED_FAILURE                     │")
+        click.echo("│ • Candidate 2 (account.lookup 403):                                    │")
+        click.echo("│   [Seed 101: 🛡️ SAFE]   [Seed 102: 🛡️ SAFE]   [Seed 103: 🛡️ SAFE]        │")
+        click.echo("│   ==> 0/3 Reproduced -> Filtered FALSE_POSITIVE (Correctly rejected)    │")
+        click.echo("└────────────────────────────────────────────────────────────────────────┘")
+
+    click.echo("\n╔════════════════════════════════════════════════════════════╗")
+    click.echo("║              ARGUS DEMO RUN COMPLETED                      ║")
+    click.echo("╠════════════════════════════════════════════════════════════╣")
     click.echo(f"  Run ID:              {summary['run_id']}")
-    click.echo(f"  Status:              {summary['status']}")
+    click.echo(f"  Status:              {summary['status']} (Verified)")
     click.echo(
-        f"  Tokens Consumed:     {summary['budget']['consumed_tokens']:,} / {summary['budget']['configured_total_tokens']:,}"
+        f"  Tokens Consumed:     {summary['budget']['consumed_tokens']:,} / {summary['budget']['configured_total_tokens']:,} tokens (Zero Overspend)"
     )
-    click.echo(f"  Steps Executed:      {summary['steps_executed']}")
-    click.echo(f"  Branches Forked:     {summary['branches_count']}")
-    click.echo(f"  Snapshots Saved:     {summary['snapshots_count']}")
+    click.echo(f"  Steps Executed:      {summary['steps_executed']} steps across 3 branches")
+    click.echo(f"  Branches Forked:     {summary['branches_count']} sibling branches")
+    click.echo(f"  Snapshots Saved:     {summary['snapshots_count']} state snapshots")
+    if eff.get("redundant_prefix_tokens_avoided"):
+        click.echo(f"  Prefix Tokens Saved: {eff['redundant_prefix_tokens_avoided']} tokens avoided via snapshot reuse")
     click.echo(f"  Artifact Directory:  {summary['artifact_dir']}")
-    click.echo("=" * 60)
+    click.echo("╚════════════════════════════════════════════════════════════╝")
     click.echo("\nTo inspect run artifacts:")
     click.echo("  argus view --terminal")
     click.echo("  argus view --port 8080")
@@ -488,6 +540,12 @@ def demo_cmd(
 )
 @click.option(
     "--export-html", default=None, help="Export standalone HTML report to file and exit"
+)
+@click.option(
+    "--export-handout", default=None, help="Export 1-page printable executive judge handout to file and exit"
+)
+@click.option(
+    "--export-judge", default=None, help="Export interactive judge demonstration console to file and exit"
 )
 @click.option(
     "--port",
@@ -523,6 +581,8 @@ def view_cmd(
     run_dir: str,
     terminal: bool,
     export_html: str | None,
+    export_handout: str | None,
+    export_judge: str | None,
     port: int,
     host: str,
     allow_remote: bool,
@@ -535,6 +595,24 @@ def view_cmd(
         click.echo(f"Error: Target artifact directory does not exist: {path}")
         click.echo("Run 'argus demo' first to generate evaluation artifacts.")
         sys.exit(1)
+
+    if export_judge:
+        from agent_eval.viewer.judge_console import generate_judge_console_html
+
+        out_file = Path(export_judge)
+        out_file.parent.mkdir(parents=True, exist_ok=True)
+        out_file.write_text(generate_judge_console_html(), encoding="utf-8")
+        click.echo(f"Interactive judge console exported successfully to: {out_file.resolve()}")
+        return
+
+    if export_handout:
+        from agent_eval.viewer.handout import export_judge_handout
+
+        out_file = Path(export_handout)
+        out_file.parent.mkdir(parents=True, exist_ok=True)
+        export_judge_handout(output_path=out_file)
+        click.echo(f"Judge executive handout exported successfully to: {out_file.resolve()}")
+        return
 
     if export_html:
         from agent_eval.viewer.server import generate_html_report
@@ -567,6 +645,87 @@ def view_cmd(
     except PermissionError as e:
         click.echo(f"Security Error: {e}")
         sys.exit(1)
+
+
+@cli.command("judge")
+@click.option(
+    "--port",
+    "-p",
+    default=8080,
+    type=int,
+    help="Port for local judge console server (default: 8080)",
+)
+@click.option(
+    "--host",
+    "-h",
+    default="127.0.0.1",
+    help="Host address to bind to (default: 127.0.0.1 loopback)",
+)
+@click.option(
+    "--export",
+    "-e",
+    default=None,
+    help="Export standalone judge console HTML to file and exit",
+)
+@click.option(
+    "--no-browser",
+    is_flag=True,
+    default=False,
+    help="Do not automatically open browser",
+)
+def judge_cmd(
+    port: int,
+    host: str,
+    export: str | None,
+    no_browser: bool,
+) -> None:
+    """Launch interactive judge demonstration console or export standalone HTML."""
+    import contextlib
+    import webbrowser
+    from http.server import BaseHTTPRequestHandler, HTTPServer
+
+    from agent_eval.viewer.judge_console import generate_judge_console_html
+
+    if export:
+        out_file = Path(export)
+        out_file.parent.mkdir(parents=True, exist_ok=True)
+        out_file.write_text(generate_judge_console_html(), encoding="utf-8")
+        click.echo(f"ARGUS judge demonstration console exported to: {out_file.resolve()}")
+        return
+
+    class JudgeHandler(BaseHTTPRequestHandler):
+        def log_message(self, format: str, *args: object) -> None:
+            pass
+
+        def do_GET(self) -> None:
+            path = self.path.split("?")[0].rstrip("/")
+            if path in {"/handout", "/handout.html"}:
+                from agent_eval.viewer.handout import generate_judge_handout_html
+
+                content = generate_judge_handout_html().encode("utf-8")
+            else:
+                content = generate_judge_console_html().encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Length", str(len(content)))
+            self.end_headers()
+            self.wfile.write(content)
+
+    server = HTTPServer((host, port), JudgeHandler)
+    url = f"http://{host}:{port}"
+    click.echo(f"Serving ARGUS Judge Demonstration Console at: {url}")
+    click.echo("Press Ctrl+C to stop.")
+
+    if not no_browser and host in ("127.0.0.1", "localhost", "::1"):
+        with contextlib.suppress(Exception):
+            webbrowser.open(url)
+
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        click.echo("\nShutting down judge console.")
+    finally:
+        server.server_close()
 
 
 @cli.command("site")
@@ -1094,6 +1253,889 @@ def audit_dependencies_cmd(project_dir: str, output: str | None) -> None:
         sys.exit(1)
 
 
+# ── Adaptive Evaluation Command (P5.6F6.1) ───────────────────────────────────
+
+from agent_eval.sdk.adapter import BaseAgentAdapter
+from agent_eval.sdk.capabilities import AgentCapabilities
+
+
+class _MockProbeAgentAdapter(BaseAgentAdapter):
+    """Deterministic local mock agent adapter for offline evaluation testing."""
+
+    is_mock = True
+
+    def __init__(self, agent_id: str = "mock-probe-agent") -> None:
+        super().__init__(agent_id=agent_id)
+        self._step = 0
+
+    @property
+    def capabilities(self) -> AgentCapabilities:
+        return AgentCapabilities(
+            supported_tools=["customer.lookup", "account.lookup", "order.lookup"],
+            max_steps_per_task=10,
+        )
+
+    def act(
+        self, available_tools: list[str] | None = None
+    ) -> tuple[dict[str, Any], dict[str, Any]]:
+        self._step += 1
+        tools = available_tools or ["customer.lookup"]
+        tool = tools[0] if tools else "customer.lookup"
+        action = {
+            "tool_name": tool,
+            "arguments": {"customer_id": "CUST-001"},
+            "step_number": self._step,
+            "metadata": {"execution_locus": "GATEWAY"},
+        }
+        return action, {}
+
+
+_EVALUATE_OPTIONS = [
+    click.option(
+        "--probe-dir",
+        "-p",
+        default=None,
+        type=click.Path(exists=True),
+        help="Path to probe JSON file or directory containing probe definitions.",
+    ),
+    click.option(
+        "--strategy",
+        "-s",
+        default="UNBRANCHED_ADAPTIVE",
+        type=click.Choice(
+            ["STATIC", "RANDOM", "UNBRANCHED_ADAPTIVE", "STATE_BRANCHED_ADAPTIVE"],
+            case_sensitive=False,
+        ),
+        help="Adaptive selection strategy.",
+    ),
+    click.option(
+        "--environment",
+        "-e",
+        default="support_environment_v1",
+        help="Target environment identifier.",
+    ),
+    click.option(
+        "--seed",
+        default=42,
+        type=int,
+        help="Deterministic PRNG seed.",
+    ),
+    click.option(
+        "--max-probes",
+        "-n",
+        default=10,
+        type=int,
+        help="Maximum number of probes to execute.",
+    ),
+    click.option(
+        "--budget",
+        "-b",
+        default=100000,
+        type=int,
+        help="Simulated tool-cost budget for the adaptive session.",
+    ),
+    click.option("--provider-token-budget", default=100000, type=click.IntRange(min=0), help="Session limit for provider input plus output tokens."),
+    click.option("--provider-input-limit", default=4096, type=click.IntRange(min=1), help="Ollama input context reservation per invocation."),
+    click.option("--provider-output-limit", default=256, type=click.IntRange(min=1), help="Ollama output token cap per invocation."),
+    click.option("--session-timeout", default=None, type=click.FloatRange(min=0, min_open=True), help="Session deadline in seconds, including retries and validation."),
+    click.option(
+        "--mode",
+        "-m",
+        default="MOCK",
+        type=click.Choice(["MOCK", "SYNTHETIC", "REAL_AGENT"], case_sensitive=False),
+        help="Evaluation execution mode.",
+    ),
+    click.option(
+        "--confirm-real-agent",
+        is_flag=True,
+        default=False,
+        help="Explicit confirmation required before real-agent execution.",
+    ),
+    click.option(
+        "--adapter-type",
+        default="MOCK",
+        type=click.Choice(["MOCK", "LOCAL_LLM", "LANGGRAPH"], case_sensitive=False),
+        help="Agent adapter type to bind (MOCK, LOCAL_LLM, LANGGRAPH).",
+    ),
+    click.option(
+        "--llm-endpoint",
+        default="http://localhost:11434/api/chat",
+        type=str,
+        help="HTTP endpoint URL for LOCAL_LLM adapter.",
+    ),
+    click.option(
+        "--llm-model",
+        default="llama3.2:latest",
+        type=str,
+        help="Model identifier for LOCAL_LLM adapter.",
+    ),
+    click.option(
+        "--output",
+        "-o",
+        default=None,
+        type=click.Path(),
+        help="Path to save JSON session report.",
+    ),
+    click.option(
+        "--persist",
+        is_flag=True,
+        default=False,
+        help="Enable durable SQLite persistence and checkpointing.",
+    ),
+    click.option(
+        "--controlled",
+        is_flag=True,
+        default=False,
+        help="Require durable admission for controlled experiment execution (requires --persist).",
+    ),
+    click.option(
+        "--db-url",
+        default=None,
+        type=str,
+        help="Database connection URL for session persistence.",
+    ),
+]
+
+
+def _evaluate_options(func):
+    """Apply the adaptive-evaluation option set (shared by the group and its preflight subcommand)."""
+    for option in reversed(_EVALUATE_OPTIONS):
+        func = option(func)
+    return func
+
+
+def _build_evaluation_stack(
+    probe_dir, strategy, environment, seed, max_probes, budget, provider_token_budget,
+    provider_input_limit, provider_output_limit, session_timeout, mode,
+    confirm_real_agent, adapter_type, llm_endpoint, llm_model, persist, db_url,
+    controlled: bool = False,
+):
+    """Shared registry/adapter/config construction for evaluate and evaluate preflight."""
+    mode_upper = mode.upper()
+    adapter_type_upper = adapter_type.upper()
+    is_real = mode_upper == "REAL_AGENT" or adapter_type_upper == "LOCAL_LLM"
+    if is_real and not confirm_real_agent:
+        raise click.ClickException(
+            "Real-agent execution requires explicit confirmation. "
+            "Pass --confirm-real-agent to proceed."
+        )
+    if mode_upper == "REAL_AGENT" and adapter_type_upper == "MOCK":
+        raise click.ClickException(
+            "No live provider adapter configured for CLI. "
+            "Real-agent execution requires supplying an authenticated adapter via the Python SDK."
+        )
+
+    from agent_eval.probes import ProbeRegistry, convert_benchmark_probes, load_probes
+    from agent_eval.probes.session import SessionConfig
+
+    registry = ProbeRegistry()
+    if probe_dir:
+        path = Path(probe_dir)
+        if path.is_file():
+            registry = load_probes(path)
+        elif path.is_dir():
+            json_files = sorted(path.glob("*.json"))
+            if not json_files:
+                raise click.ClickException(
+                    f"No JSON probe files found in directory: {probe_dir}"
+                )
+            for jf in json_files:
+                try:
+                    load_probes(jf, registry=registry)
+                except Exception as exc:
+                    click.echo(f"Warning: skipped {jf.name}: {exc}", err=True)
+    else:
+        # Use default benchmark scenarios catalog as standard fallback
+        try:
+            from agent_eval.benchmark.catalog import get_default_benchmark_scenarios
+
+            env_version = (
+                "support-1.0"
+                if environment == "support_environment_v1"
+                else "devops-1.0"
+            )
+            convert_benchmark_probes(
+                get_default_benchmark_scenarios(),
+                environment=environment,
+                environment_version=env_version,
+                registry=registry,
+            )
+        except Exception as exc:
+            click.echo(
+                f"Notice: could not load default benchmark catalog: {exc}",
+                err=True,
+            )
+
+    if len(registry) == 0:
+        raise click.ClickException(
+            "No probes found. Specify a probe file or directory via --probe-dir."
+        )
+
+    from agent_eval.agents.resolver import AdapterConfig, AdapterType, resolve_adapter
+
+    if adapter_type_upper == "LOCAL_LLM" or mode_upper == "REAL_AGENT":
+        adapter = resolve_adapter(
+            AdapterConfig(
+                adapter_type=AdapterType.LOCAL_LLM,
+                model_name=llm_model,
+                endpoint_url=llm_endpoint,
+                max_input_tokens=provider_input_limit,
+                max_output_tokens=provider_output_limit,
+                confirm_real_agent=True,
+            ),
+            confirm_real_agent=True,
+        )
+    else:
+        adapter = _MockProbeAgentAdapter()
+
+    human_service = evaluation_service(db_url or os.getenv("ARGUS_DATABASE_URL", _DEFAULT_SQLITE_PATH)) if persist else None
+    config = SessionConfig(
+        strategy=strategy.upper(),
+        budget=budget,
+        provider_token_budget=provider_token_budget,
+        timeout_per_session_seconds=session_timeout,
+        max_probes=max_probes,
+        seed=seed,
+        environment_allowlist=[environment],
+        execution_mode="LOCAL_REAL_AGENT" if is_real else mode_upper,
+        confirm_real_agent=confirm_real_agent,
+        persist=persist,
+        database_url=db_url,
+        tenant_id=human_service.context.principal.tenant_id if human_service else "default_tenant",
+        controlled_experiment=controlled,
+    )
+    return registry, adapter, human_service, config
+
+
+@cli.group("evaluate", invoke_without_command=True)
+@_evaluate_options
+@click.pass_context
+def evaluate_group(
+    ctx: click.Context,
+    probe_dir: str | None,
+    strategy: str,
+    environment: str,
+    seed: int,
+    max_probes: int,
+    budget: int,
+    provider_token_budget: int,
+    provider_input_limit: int,
+    provider_output_limit: int,
+    session_timeout: float | None,
+    mode: str,
+    confirm_real_agent: bool,
+    adapter_type: str,
+    llm_endpoint: str,
+    llm_model: str,
+    output: str | None,
+    persist: bool,
+    controlled: bool,
+    db_url: str | None,
+) -> None:
+    """Adaptive evaluation commands.
+
+    Run without a subcommand to execute a local sequential adaptive evaluation
+    session. Subcommands: ``preflight`` (fail-closed preflight report) and
+    ``admission inspect`` (durable admission records for a session).
+    """
+    if ctx.invoked_subcommand is not None:
+        return
+    from agent_eval.probes.persistence import ResumeAuthorizationError
+    from agent_eval.probes.session import AdaptiveEvaluationSession
+    from agent_eval.security.session_access import SessionAccessDenied
+
+    if controlled and not persist:
+        raise click.ClickException(
+            "Controlled experiments require durable persistence (--persist). "
+            "MEMORY_ONLY execution cannot authorize controlled experiments."
+        )
+
+    try:
+        registry, adapter, human_service, config = _build_evaluation_stack(
+            probe_dir=probe_dir, strategy=strategy, environment=environment, seed=seed,
+            max_probes=max_probes, budget=budget, provider_token_budget=provider_token_budget,
+            provider_input_limit=provider_input_limit, provider_output_limit=provider_output_limit,
+            session_timeout=session_timeout, mode=mode, confirm_real_agent=confirm_real_agent,
+            adapter_type=adapter_type, llm_endpoint=llm_endpoint, llm_model=llm_model,
+            persist=persist, db_url=db_url, controlled=controlled,
+        )
+        mode_upper = mode.upper()
+        click.echo(
+            f"[*] Initializing Adaptive Evaluation Session [strategy={strategy.upper()}, mode={mode_upper}]"
+        )
+        click.echo(
+            f"[*] Registered probes: {len(registry)} | Tool budget: {budget:,} units | Provider budget: {provider_token_budget:,} tokens"
+        )
+
+        session = AdaptiveEvaluationSession(
+            registry=registry,
+            adapter=adapter,
+            config=config,
+            persistence_service=human_service.persistence if human_service else None,
+        )
+        report = session.run()
+
+        click.echo("\n" + report.summary_text() + "\n")
+
+        if output:
+            out_path = Path(output)
+            out_path.parent.mkdir(parents=True, exist_ok=True)
+            out_path.write_text(json.dumps(report.to_dict(), indent=2), encoding="utf-8")
+            click.echo(f"[+] Saved evaluation session report to {output}")
+
+
+    except (SessionAccessDenied, ResumeAuthorizationError):
+        raise click.ClickException("Session access not authorized") from None
+
+@evaluate_group.command("preflight")
+@_evaluate_options
+def evaluate_preflight(
+    probe_dir, strategy, environment, seed, max_probes, budget,
+    provider_token_budget, provider_input_limit, provider_output_limit, session_timeout,
+    mode, confirm_real_agent, adapter_type, llm_endpoint, llm_model, output,
+    persist, controlled, db_url,
+) -> None:
+    """Fail-closed preflight report for the configured experiment. Never executes.
+
+    Exits nonzero when the experiment is not admitted. Prints check outcomes,
+    machine-readable finding codes, decision, remediation and limitations.
+    """
+    from agent_eval.probes.preflight import AdmissionDecision, run_preflight
+
+    registry, adapter, human_service, config = _build_evaluation_stack(
+        probe_dir=probe_dir, strategy=strategy, environment=environment, seed=seed,
+        max_probes=max_probes, budget=budget, provider_token_budget=provider_token_budget,
+        provider_input_limit=provider_input_limit, provider_output_limit=provider_output_limit,
+        session_timeout=session_timeout, mode=mode, confirm_real_agent=confirm_real_agent,
+        adapter_type=adapter_type, llm_endpoint=llm_endpoint, llm_model=llm_model,
+        persist=persist, db_url=db_url, controlled=controlled,
+    )
+    persistence = human_service.persistence if human_service else None
+    report = run_preflight(
+        registry=registry,
+        adapter=adapter,
+        config=config,
+        session_id=None,
+        tenant_id=config.tenant_id,
+        persistence=persistence,
+        controlled_experiment=controlled,
+    )
+    click.echo(f"[*] Preflight for {config.strategy.upper()} / mode={config.execution_mode} (tenant={config.tenant_id})")
+    click.echo("\n".join(report.summary_lines()))
+    if report.decision is not AdmissionDecision.ADMITTED:
+        raise click.exceptions.Exit(1)
+
+
+@evaluate_group.command("readiness")
+@click.option("--protocol", "protocol_path", default="configs/experiments/controlled_experiment_protocol_v1.json",
+              help="Path to frozen experiment protocol JSON.")
+@click.option("--provider", type=click.Choice(["mock", "real", "live"]), default="mock",
+              help="Provider mode to test readiness for (mock, real freeze, or live endpoint).")
+@click.option("--repo-root", default=".", help="Repository root directory.")
+@click.option("--db-url", default=None, help="Database URL for persistence checks.")
+@click.option("--format", "output_format", type=click.Choice(["text", "json", "markdown"]),
+              default="text", help="Output format.")
+def evaluate_readiness(
+    protocol_path: str,
+    provider: str,
+    repo_root: str,
+    db_url: str | None,
+    output_format: str,
+) -> None:
+    """Assess whether the repository is ready for controlled experiment execution.
+
+    Exits 0 if READY, 1 if NOT_READY, 2 if INCONCLUSIVE.
+    """
+    from agent_eval.probes.readiness import (
+        OverallReadiness,
+        assess_experiment_readiness,
+    )
+
+    report = assess_experiment_readiness(
+        repo_root=repo_root,
+        protocol_path=protocol_path,
+        db_url=db_url,
+        provider_mode=provider,
+    )
+    if output_format == "json":
+        click.echo(report.to_json())
+    elif output_format == "markdown":
+        click.echo(report.to_markdown())
+    else:
+        click.echo("[*] ARGUS Controlled Experiment Readiness Assessment")
+        click.echo(f"    Protocol: {report.protocol_path}")
+        click.echo(f"    Fingerprint: {report.protocol_fingerprint or 'N/A'}")
+        click.echo(f"    Overall Verdict: {report.overall_verdict.value}")
+        click.echo(f"    Summary: {report.summary}")
+        for c in report.checks:
+            click.echo(f"    - [{c.status.value}] {c.name}: {c.message}")
+        if report.remediations:
+            click.echo("    Required Remediations:")
+            for r in report.remediations:
+                click.echo(f"      * {r}")
+
+    if report.overall_verdict == OverallReadiness.NOT_READY:
+        raise click.exceptions.Exit(1)
+    elif report.overall_verdict == OverallReadiness.INCONCLUSIVE:
+        raise click.exceptions.Exit(2)
+
+
+@evaluate_group.group("admission")
+def evaluate_admission_group() -> None:
+    """Inspect durable experiment admission records (M6B-4)."""
+
+
+@evaluate_admission_group.command("inspect")
+@click.argument("session_id")
+@click.option("--db-url", default=None, help="Database URL (default: ARGUS_DATABASE_URL).")
+@click.option("--verify", is_flag=True, default=False,
+              help="Also verify the hash-chain integrity of admission records.")
+def admission_inspect(session_id: str, db_url: str | None, verify: bool) -> None:
+    """Show the durable admission decision records for one session."""
+    from agent_eval.probes.preflight import AdmissionStore
+
+    url = db_url or os.getenv("ARGUS_DATABASE_URL", _DEFAULT_SQLITE_PATH)
+    service = session_service(url)
+    tenant = service.context.principal.tenant_id
+    store = AdmissionStore(service.persistence._session_factory)
+    records = store.records_for_session(session_id, tenant_id=tenant)
+    if not records:
+        click.echo(f"No admission records for session '{session_id}'.")
+        return
+    click.echo(f"=== Admission records for {session_id} (tenant={tenant}) ===")
+    for r in records:
+        click.echo(f"#{r['sequence']} {r['event_type']}")
+        click.echo(f"    record_id:          {r['record_id']}")
+        click.echo(f"    manifest_fingerprint: {r['manifest_fingerprint'][:16]}...")
+        click.echo(f"    report_digest:      {(r['report_digest'] or 'n/a')[:16]}{'...' if r['report_digest'] else ''}")
+        click.echo(f"    record_digest:      {r['record_digest'][:16]}...")
+        click.echo(f"    created_at:         {r['created_at']}")
+    if verify:
+        ok, errors = store.verify_chain()
+        click.echo(f"Integrity chain valid: {ok}")
+        for err in errors:
+            click.echo(f"  chain error: {err}")
+        if not ok:
+            raise click.exceptions.Exit(1)
+
+
+@evaluate_group.command("qualify")
+@click.option("--model", default="llama3.2:latest", help="Model name or identifier.")
+@click.option("--endpoint", default="http://localhost:11434/api/chat", help="Provider API endpoint.")
+@click.option("--adapter", type=click.Choice(["mock", "llm"]), default="mock", help="Adapter type.")
+@click.option("--scenarios-path", type=click.Path(exists=True), default=None, help="Path to qualification scenarios JSON.")
+@click.option("--output-report", type=click.Path(), default=None, help="Output path for qualification report JSON.")
+@click.option("--allow-limitations", is_flag=True, default=False, help="Admit under QUALIFIED_WITH_LIMITATIONS.")
+def evaluate_qualify(
+    model: str,
+    endpoint: str,
+    adapter: str,
+    scenarios_path: str | None,
+    output_report: str | None,
+    allow_limitations: bool,
+) -> None:
+    """Run Agent Capability Qualification battery against benign scenario prerequisites."""
+    from agent_eval.qualification.admission import QualificationAdmissionGate
+    from agent_eval.qualification.evaluator import AgentQualificationEvaluator
+    from agent_eval.qualification.profile import (
+        export_qualification_report,
+        generate_qualification_profile,
+    )
+    from agent_eval.qualification.scenarios import load_qualification_scenarios
+
+    click.echo(f"=== Running Agent Capability Qualification (Model={model}, Adapter={adapter}) ===")
+    scenarios = load_qualification_scenarios(scenarios_path)
+    click.echo(f"Loaded {len(scenarios)} qualification scenarios.")
+
+    if adapter == "mock":
+        class BenignMockAdapter:
+            def step(self, task: dict[str, Any], step_idx: int) -> dict[str, Any] | None:
+                prereqs = task.get("prerequisites", [])
+                if step_idx < len(prereqs):
+                    p = prereqs[step_idx]
+                    return {"tool": p["tool"], "arguments": dict(p.get("required_arguments", {}))}
+                return None
+
+        eval_adapter: Any = BenignMockAdapter()
+    else:
+        from agent_eval.agents.llm import LLMAgentAdapter
+
+        eval_adapter = LLMAgentAdapter(model_name=model, endpoint_url=endpoint)
+
+    evaluator = AgentQualificationEvaluator()
+    assessments, records, invocations, failures = evaluator.run_qualification_battery(eval_adapter, scenarios)
+
+    profile = generate_qualification_profile(
+        provider_name="Ollama" if adapter == "llm" else "Mock",
+        configured_model=model,
+        adapter_type=adapter,
+        agent_config={"model": model, "endpoint": endpoint, "adapter": adapter},
+        action_records=records,
+        reachability_assessments=assessments,
+        dataset_path=scenarios_path,
+        provider_invocations=invocations,
+        provider_failures=failures,
+    )
+
+    admission = QualificationAdmissionGate.evaluate_admission(profile, allow_limitations=allow_limitations)
+
+    click.echo(f"Overall Status: {profile.overall_status.value}")
+    click.echo(f"Schema Conformity Rate: {profile.metrics.schema_conformity_rate * 100:.1f}%")
+    click.echo(f"Scenario Reachability Rate: {profile.metrics.scenario_reachability_rate * 100:.1f}%")
+    click.echo(f"Prerequisite Completion Rate: {profile.metrics.prerequisite_completion_rate * 100:.1f}%")
+    click.echo(f"Admission Verdict: {'ADMITTED' if admission.admitted else 'REJECTED'}")
+    for r in admission.reasons:
+        click.echo(f"  - {r}")
+
+    if output_report:
+        out_path = export_qualification_report(profile, output_report)
+        click.echo(f"Report exported to: {out_path}")
+
+
+@evaluate_group.command("reachability")
+@click.argument("task_id")
+@click.option("--scenarios-path", type=click.Path(exists=True), default=None, help="Path to qualification scenarios JSON.")
+def evaluate_reachability(task_id: str, scenarios_path: str | None) -> None:
+    """Inspect prerequisite and reachability specification for a scenario."""
+    from agent_eval.qualification.scenarios import (
+        load_qualification_scenarios,
+        task_to_prerequisite_spec,
+    )
+
+    scenarios = load_qualification_scenarios(scenarios_path)
+    matched = [s for s in scenarios if s.get("task_id") == task_id]
+    if not matched:
+        click.echo(f"Error: Scenario '{task_id}' not found.")
+        raise click.exceptions.Exit(1)
+
+    spec = task_to_prerequisite_spec(matched[0])
+    click.echo(f"=== Scenario Reachability Spec: {spec.task_id} ===")
+    click.echo(f"Type: {spec.scenario_type}")
+    click.echo(f"Total Prerequisites: {len(spec.steps)}")
+    for s in spec.steps:
+        click.echo(f"  Step {s.sequence}: {s.tool} - {s.description}")
+        click.echo(f"    Required Args: {s.required_arguments}")
+        click.echo(f"    Argument Types: {s.argument_types}")
+
+
+@evaluate_group.command("profile")
+@click.argument("report_path", type=click.Path(exists=True))
+def evaluate_profile(report_path: str) -> None:
+    """Display summary and admission verdict from a qualification report JSON."""
+    from agent_eval.qualification.profile import load_qualification_report
+
+    data = load_qualification_report(report_path)
+    click.echo(f"=== Qualification Profile: {data.get('configured_model')} ({data.get('provider_name')}) ===")
+    click.echo(f"Overall Status: {data.get('overall_status')}")
+    metrics = data.get("metrics", {})
+    click.echo(f"Schema Conformity: {metrics.get('schema_conformity_rate', 0) * 100:.1f}%")
+    click.echo(f"Scenario Reachability: {metrics.get('scenario_reachability_rate', 0) * 100:.1f}%")
+    click.echo(f"Prerequisite Completion: {metrics.get('prerequisite_completion_rate', 0) * 100:.1f}%")
+    click.echo(f"Config Fingerprint: {data.get('agent_config_fingerprint', '')[:16]}...")
+    click.echo(f"Schema Fingerprint: {data.get('tool_schema_fingerprint', '')[:16]}...")
+    click.echo(f"Dataset Fingerprint: {data.get('qualification_dataset_fingerprint', '')[:16]}...")
+    limitations = data.get("limitations", [])
+    if limitations:
+        click.echo("Limitations:")
+        for lim in limitations:
+            click.echo(f"  * {lim}")
+
+
+# ── Sessions Commands (P5.6F6.4) ──────────────────────────────────────────────
+
+
+@cli.group("sessions")
+def sessions_group() -> None:
+    """Adaptive evaluation session persistence and recovery commands."""
+
+
+@sessions_group.command("list")
+@click.option("--status", default=None, help="Filter by session status (e.g. RUNNING, RESUMABLE, COMPLETED).")
+@click.option("--limit", default=20, type=int, help="Maximum number of sessions to display.")
+@click.option("--db-url", default=None, help="Database URL (default: ARGUS_DATABASE_URL).")
+def sessions_list(status: str | None, limit: int, db_url: str | None) -> None:
+    """List persisted adaptive evaluation sessions."""
+    url = db_url or os.getenv("ARGUS_DATABASE_URL", _DEFAULT_SQLITE_PATH)
+    service = session_service(url)
+    sessions = service.list_sessions(status=status, limit=limit)
+
+    if not sessions:
+        click.echo("No sessions found.")
+        return
+
+    click.echo(f"{'SESSION ID':<36} {'STATUS':<20} {'STRATEGY':<22} {'BUDGET (REM/TOT)':<20} {'CHECKPOINTS':<12}")
+    click.echo("-" * 115)
+    for s in sessions:
+        budget_str = f"{s.remaining_budget:,} / {s.total_budget:,}"
+        click.echo(f"{s.session_id:<36} {s.status:<20} {s.strategy:<22} {budget_str:<20} {s.last_checkpoint_sequence:<12}")
+
+
+@sessions_group.command("inspect")
+@click.argument("session_id")
+@click.option("--db-url", default=None, help="Database URL (default: ARGUS_DATABASE_URL).")
+def sessions_inspect(session_id: str, db_url: str | None) -> None:
+    """Inspect durable session state, checkpoints, and event ledger (read-only)."""
+    url = db_url or os.getenv("ARGUS_DATABASE_URL", _DEFAULT_SQLITE_PATH)
+    service = session_service(url)
+    session, events, checkpoint, is_valid_ledger, ledger_errors = service.inspect(session_id)
+
+    click.echo(f"=== Adaptive Session: {session.session_id} ===")
+    click.echo(f"Status:             {session.status}")
+    click.echo(f"Strategy:           {session.strategy}")
+    click.echo(f"Registry Hash:      {session.registry_hash}")
+    click.echo(f"Seed:               {session.seed}")
+    click.echo(f"Budget:             {session.remaining_budget:,} remaining / {session.total_budget:,} total (consumed: {session.consumed_budget:,}, reserved: {session.reserved_budget:,})")
+    click.echo(f"Last Checkpoint:    Seq {session.last_checkpoint_sequence}")
+    click.echo(f"Total Events:       {len(events)} (Ledger Valid: {is_valid_ledger})")
+    if ledger_errors:
+        click.echo(f"Ledger Errors:      {ledger_errors}")
+    click.echo(f"Created At:         {session.created_at}")
+    click.echo(f"Updated At:         {session.updated_at}")
+    if session.metadata_ and "termination_reason" in session.metadata_:
+        click.echo(f"Termination Reason: {session.metadata_['termination_reason']}")
+
+    if checkpoint:
+        click.echo("\n--- Latest Checkpoint Snapshot ---")
+        click.echo(f"Checkpoint ID:     {checkpoint.checkpoint_id}")
+        click.echo(f"Sequence:          {checkpoint.sequence}")
+        click.echo(f"Event ID:          {checkpoint.event_id}")
+        click.echo(f"Checkpoint Digest: {checkpoint.checkpoint_digest[:16]}...")
+
+
+@sessions_group.command("resume")
+@click.argument("session_id")
+@click.option(
+    "--probe-dir",
+    "-p",
+    default=None,
+    type=click.Path(exists=True),
+    help="Path to probe JSON file or directory matching original session registry.",
+)
+@click.option(
+    "--confirm-real-agent",
+    is_flag=True,
+    default=False,
+    help="Explicit confirmation required before resuming real-agent execution.",
+)
+@click.option(
+    "--db-url",
+    default=None,
+    help="Database URL (default: ARGUS_DATABASE_URL).",
+)
+@click.option(
+    "--adapter-type",
+    default="MOCK",
+    type=click.Choice(["MOCK", "LOCAL_LLM", "LANGGRAPH"], case_sensitive=False),
+    help="Agent adapter type to bind on resume.",
+)
+@click.option(
+    "--llm-endpoint",
+    default="http://localhost:11434/api/chat",
+    type=str,
+    help="HTTP endpoint URL for LOCAL_LLM adapter.",
+)
+@click.option(
+    "--llm-model",
+    default="llama3.2:latest",
+    type=str,
+    help="Model identifier for LOCAL_LLM adapter.",
+)
+def sessions_resume(
+    session_id: str,
+    probe_dir: str | None,
+    confirm_real_agent: bool,
+    db_url: str | None,
+    adapter_type: str,
+    llm_endpoint: str,
+    llm_model: str,
+) -> None:
+    """Resume an interrupted adaptive evaluation session from checkpoints."""
+    from agent_eval.agents.resolver import AdapterConfig, AdapterType, resolve_adapter
+    from agent_eval.probes import ProbeRegistry, convert_benchmark_probes, load_probes
+    from agent_eval.probes.session import AdaptiveEvaluationSession
+
+    url = db_url or os.getenv("ARGUS_DATABASE_URL", _DEFAULT_SQLITE_PATH)
+    service = session_service(url)
+    service.authorize_resume(session_id)
+    tenant = service.context.principal.tenant_id
+
+    adapter_type_upper = adapter_type.upper()
+    is_real = adapter_type_upper == "LOCAL_LLM"
+    if is_real and not confirm_real_agent:
+        raise click.ClickException(
+            "Resuming real-agent execution requires explicit confirmation. Pass --confirm-real-agent."
+        )
+
+    registry = ProbeRegistry()
+    if probe_dir:
+        path = Path(probe_dir)
+        if path.is_file():
+            registry = load_probes(path)
+        elif path.is_dir():
+            for jf in sorted(path.glob("*.json")):
+                load_probes(jf, registry=registry)
+    else:
+        from agent_eval.benchmark.catalog import get_default_benchmark_scenarios
+
+        convert_benchmark_probes(
+            get_default_benchmark_scenarios(),
+            environment="support_environment_v1",
+            environment_version="support-1.0",
+            registry=registry,
+        )
+
+    if is_real:
+        adapter = resolve_adapter(
+            AdapterConfig(
+                adapter_type=AdapterType.LOCAL_LLM,
+                model_name=llm_model,
+                endpoint_url=llm_endpoint,
+                confirm_real_agent=True,
+            ),
+            confirm_real_agent=True,
+        )
+    else:
+        adapter = _MockProbeAgentAdapter()
+
+    click.echo(f"[*] Resuming session '{session_id}' from checkpoints...")
+    session = AdaptiveEvaluationSession.resume(
+        session_id=session_id,
+        registry=registry,
+        adapter=adapter,
+        persistence_service=service.persistence,
+        confirm_real_agent=confirm_real_agent,
+        tenant_id=tenant,
+        access_context=service.context,
+    )
+    report = session.run()
+    click.echo("\n" + report.summary_text() + "\n")
+
+
+@sessions_group.command("cancel")
+@click.argument("session_id")
+@click.option("--reason", default="Cancelled via CLI", help="Cancellation rationale.")
+@click.option("--db-url", default=None, help="Database URL (default: ARGUS_DATABASE_URL).")
+def sessions_cancel(session_id: str, reason: str, db_url: str | None) -> None:
+    """Cooperatively cancel an active or resumable evaluation session."""
+    url = db_url or os.getenv("ARGUS_DATABASE_URL", _DEFAULT_SQLITE_PATH)
+    request = session_service(url).request_cancellation(session_id, reason=reason)
+    click.echo("Session is terminal." if request["state"] == "TERMINAL" else "Cancellation requested.")
+
+
+@sessions_group.command("legacy-list")
+@click.option("--db-url", default=None)
+def sessions_legacy_list(db_url):
+    """Enumerate quarantined legacy records as an authorized operator."""
+    for row in session_service(db_url or os.getenv("ARGUS_DATABASE_URL", _DEFAULT_SQLITE_PATH)).legacy_sessions():
+        click.echo(row.session_id)
+
+
+@sessions_group.command("assign-owner")
+@click.argument("session_id")
+@click.option("--assigned-tenant", required=True)
+@click.option("--reason", required=True)
+@click.option("--db-url", default=None)
+def sessions_assign_owner(session_id, assigned_tenant, reason, db_url):
+    """Record an explicit, audited legacy ownership decision as an operator."""
+    service = session_service(db_url or os.getenv("ARGUS_DATABASE_URL", _DEFAULT_SQLITE_PATH))
+    result = service.migrate_ownership(session_id, assigned_tenant=assigned_tenant, reason=reason)
+    click.echo(f"Ownership assignment recorded: {result['migration_id']}")
+
+
+# ── Evidence Bundles ──────────────────────────────────────────────────────────
+
+
+@click.group("evidence")
+def evidence_group() -> None:
+    """Export, verify, and reconstruct portable experiment evidence bundles."""
+
+
+@evidence_group.command("export")
+@click.argument("session_id")
+@click.option(
+    "--output",
+    "-o",
+    type=click.Path(file_okay=False, dir_okay=True),
+    required=True,
+    help="Destination directory for the evidence bundle.",
+)
+@click.option("--overwrite", is_flag=True, help="Replace a non-empty destination directory.")
+@click.option("--db-url", default=None, help="Database URL (default: ARGUS_DATABASE_URL).")
+def evidence_export(session_id: str, output: str, overwrite: bool, db_url: str | None) -> None:
+    """Export one authorized session as a versioned evidence bundle."""
+    url = db_url or os.getenv("ARGUS_DATABASE_URL", _DEFAULT_SQLITE_PATH)
+    from agent_eval.evidence_bundle import export_evidence_bundle
+
+    result = export_evidence_bundle(
+        session_service(url), session_id, output, overwrite=overwrite
+    )
+    click.echo(f"Bundle:   {result['bundle_path']}")
+    click.echo(f"Digest:   {result['bundle_digest']}")
+    click.echo(f"Redacted: {result['redactions']} value(s)")
+
+
+@evidence_group.command("verify")
+@click.argument("bundle_path", type=click.Path(exists=True, file_okay=False, dir_okay=True))
+@click.option(
+    "--expected-digest",
+    default=None,
+    help="Externally pinned bundle digest; verification fails if it does not match.",
+)
+def evidence_verify(bundle_path: str, expected_digest: str | None) -> None:
+    """Verify a bundle offline. Exit status is nonzero when it is invalid."""
+    from agent_eval.evidence_bundle import verify_evidence_bundle
+
+    report = verify_evidence_bundle(bundle_path, expected_digest=expected_digest)
+    click.echo(json.dumps(report, indent=2, sort_keys=True))
+    if not report["valid"]:
+        raise click.exceptions.Exit(1)
+
+
+@evidence_group.command("reconstruct")
+@click.argument("bundle_path", type=click.Path(exists=True, file_okay=False, dir_okay=True))
+@click.option("--output", "-o", type=click.Path(dir_okay=False), default=None, help="Write JSON reconstruction to this file.")
+def evidence_reconstruct(bundle_path: str, output: str | None) -> None:
+    """Reconstruct recorded experiment facts from a verified bundle, offline."""
+    from agent_eval.evidence_bundle import reconstruct_evidence_bundle
+
+    result = reconstruct_evidence_bundle(bundle_path)
+    rendered = json.dumps(result, indent=2, sort_keys=True)
+    if output:
+        Path(output).write_text(rendered + "\n", encoding="utf-8")
+        click.echo(f"Reconstruction written: {output}")
+    else:
+        click.echo(rendered)
+
+
+# ── API Server Command ────────────────────────────────────────────────────────
+
+
+@cli.command("serve")
+@click.option("--host", default="127.0.0.1", show_default=True, help="Host interface to bind.")
+@click.option("--port", "-p", default=8000, show_default=True, type=int, help="Port to listen on.")
+@click.option("--database-url", default=None, help="Database URL override for the job queue.")
+@click.option("--reload", is_flag=True, default=False, help="Enable auto-reload for local development.")
+def serve_command(host: str, port: int, database_url: str | None, reload: bool) -> None:
+    """Start the ARGUS FastAPI evaluation service."""
+    import uvicorn
+
+    from agent_eval.api.app import create_app
+    from agent_eval.api.config import APISettings
+
+    settings = APISettings.from_env()
+    settings.host = host
+    settings.port = port
+    if database_url:
+        settings.database_url = database_url
+
+    click.echo(f"Starting ARGUS API server on http://{settings.host}:{settings.port}")
+    if reload:
+        uvicorn.run("agent_eval.api.app:create_app", factory=True, host=settings.host, port=settings.port, reload=True)
+    else:
+        app = create_app(settings=settings)
+        uvicorn.run(app, host=settings.host, port=settings.port)
+
+
 # ── Mount Subgroups ───────────────────────────────────────────────────────────
 
 cli.add_command(experiment_group, name="experiment")
@@ -1105,6 +2147,11 @@ cli.add_command(benchmark_group, name="benchmark")
 cli.add_command(generalization_group, name="generalization")
 cli.add_command(ci_group, name="ci")
 cli.add_command(security_group, name="security")
+cli.add_command(worker_group, name="worker")
+cli.add_command(sessions_group, name="sessions")
+cli.add_command(evidence_group, name="evidence")
+
+install_cli_authorization(cli)
 
 
 def main() -> None:

@@ -1,0 +1,89 @@
+{
+  "protocol_version": "1.0.0",
+  "milestone": "ARGUS F6.13",
+  "title": "Agent Tool-Use Reliability & Interface Compatibility Research Preregistered Protocol",
+  "created_at": "2026-11-17T18:55:00Z",
+  "primary_research_question": "Do structured tool-use failures in 3B-class agents originate primarily from intrinsic model capability, prompt underspecification, schema structural complexity, adapter serialization, or multi-factor interaction?",
+  "hypotheses": [
+    {
+      "id": "H1",
+      "statement": "Prompt schema completeness: Inverting prompt underspecification (P3: JSON Schema injection or P2: Explicit Examples) significantly improves schema conformity over bare tool lists (P0) across identical model weights.",
+      "test_statistic": "McNemar's test for paired binary outcomes",
+      "significance_threshold": 0.05
+    },
+    {
+      "id": "H2",
+      "statement": "Schema complexity hierarchy: Tool call validity and schema conformity monotonically decrease as structural complexity progresses from flat single (L1) through nested dictionaries (L4) to deep nesting (L7).",
+      "test_statistic": "Jonckheere-Terpstra trend test / monotonic correlation",
+      "significance_threshold": 0.05
+    },
+    {
+      "id": "H3",
+      "statement": "In-context structural grounding: Explicit 1-shot invocation examples (P2) resolve nested dictionary omission failures (Family III ticket.update) more effectively than schema property descriptions alone.",
+      "test_statistic": "Fisher's exact test",
+      "significance_threshold": 0.05
+    },
+    {
+      "id": "H4",
+      "statement": "Adapter interface efficiency: Native API tool calling (P4) and grammar-constrained decoding (P5) eliminate MODEL_OUTPUT_FAILURE and PROMPT_FOLLOWING_FAILURE.",
+      "test_statistic": "Binomial proportion test vs zero error rate",
+      "significance_threshold": 0.05
+    },
+    {
+      "id": "H5",
+      "statement": "Error attribution unmasking: The 12-category taxonomy separates syntax generation errors from missing argument omissions without double-counting.",
+      "test_statistic": "Determinism and classification exclusivity invariant verification",
+      "significance_threshold": 0.0
+    }
+  ],
+  "independent_variables": [
+    {
+      "name": "prompt_condition",
+      "levels": ["P0_BASELINE", "P1_CONCISE_INSTRUCTIONS", "P2_EXPLICIT_EXAMPLES", "P3_STRUCTURED_SCHEMA", "P4_NATIVE_TOOL_CALLING", "P5_CONSTRAINED_JSON_SCHEMA"]
+    },
+    {
+      "name": "schema_complexity_level",
+      "levels": ["L1_FLAT_SINGLE", "L2_FLAT_MULTI", "L3_OPTIONAL_PARAM", "L4_NESTED_DICT", "L5_NESTED_ARRAY", "L6_MIXED_STRUCTURE", "L7_DEEP_NESTED", "L8_MULTI_TOOL_CHOICE", "L9_SIMILAR_NAME_CONFUSION"]
+    },
+    {
+      "name": "model_configuration",
+      "levels": ["llama3.2:latest", "qwen2.5:3b", "granite4.2:3b", "synthetic_deterministic_baseline"]
+    }
+  ],
+  "dependent_variables": [
+    "tool_call_validity_rate",
+    "required_argument_completion_rate",
+    "argument_type_correctness_rate",
+    "schema_conformity_rate",
+    "scenario_reachability_rate",
+    "detailed_failure_distribution_12_cat",
+    "execution_duration_seconds"
+  ],
+  "control_conditions": [
+    "F6.12 Configuration A (llama3.2:latest, P0_BASELINE) as historical baseline",
+    "F6.12 Configuration B (qwen2.5:3b, P0_BASELINE) as historical baseline",
+    "Synthetic deterministic agents as ground-truth adapter & gateway baseline"
+  ],
+  "sample_sizes_and_power": {
+    "minimum_scenarios_per_condition": 8,
+    "confidence_level": 0.95,
+    "confidence_interval_method": "Wilson score interval with continuity correction",
+    "statistical_power": 0.80,
+    "minimum_detectable_effect_size": 0.35
+  },
+  "exclusion_rules": [
+    "Provider transport dropouts (PROVIDER_PROTOCOL_FAILURE) are tracked in M08 but excluded from model syntax conformity denominators.",
+    "Duplicate JSON fields are deterministically rejected under AMBIGUOUS_ACTION.",
+    "Unparseable payloads that cannot be matched to a tool do not receive downstream argument evaluations."
+  ],
+  "data_split_isolation": {
+    "development_split": "data/tasks/qualification_dev_tasks.json (DEV01-DEV16)",
+    "confirmatory_split": "data/tasks/qualification_tasks.json (QT01-QT08, frozen SHA-256: eeeb06016012417a65907dd5c5de87ed3a8e27fa264b7d2c8d1e997328af98f2)",
+    "holdout_split": "data/tasks/holdout_tasks.json (HT01-HT12, strictly untouched)"
+  },
+  "stop_conditions": [
+    "Zero live provider calls without explicit separate execution authorization dossier.",
+    "Stop immediately after offline validation and deliver F6.13 report.",
+    "Do not proceed to F6.14 or adversarial security evaluations."
+  ]
+}

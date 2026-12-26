@@ -2,21 +2,30 @@ services:
   api:
     build: .
     environment:
-      - ENVIRONMENT=development
-      - DATABASE_URL=sqlite:///./data/instance/database.sqlite
-    volumes are ports:
+      - ARGUS_API_HOST=0.0.0.0
+      - ARGUS_ALLOW_INSECURE_BIND=true
+      - ARGUS_API_PORT=8000
+      - ARGUS_DATABASE_URL=sqlite:///./data/instance/database.sqlite
+    ports:
       - "8000:8000"
     volumes:
-      - .:/home/app
-    working_dir: /home/app
-    depends_on:
-      - db
+      - argus-data:/home/app/data/instance
+      - argus-artifacts:/home/app/artifacts
+    command: ["argus", "serve", "--host", "0.0.0.0", "--port", "8000"]
+    restart: unless-stopped
 
-  db:
-    image: python:3.11-slim
-    command: ["sleep", "infinity"]
+  worker:
+    build: .
+    environment:
+      - ARGUS_DATABASE_URL=sqlite:///./data/instance/database.sqlite
     volumes:
-      - db-data:/var/lib/postgresql/data
+      - argus-data:/home/app/data/instance
+      - argus-artifacts:/home/app/artifacts
+    command: ["argus", "worker", "start"]
+    depends_on:
+      - api
+    restart: unless-stopped
 
 volumes:
-  db-data:
+  argus-data:
+  argus-artifacts:

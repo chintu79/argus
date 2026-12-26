@@ -1,0 +1,72 @@
+{
+  "milestone": "ARGUS F6.14",
+  "historical_classification_version": "1.0.0",
+  "classified_at": "2026-11-19T22:15:00+00:00",
+  "classifier": "ARGUS F6.16 Experimental Integrity Engine",
+  "audit_reference": "ARGUS F6.15 Independent Research Replication & Statistical Evidence Audit",
+  "target_artifacts": [
+    {
+      "path": "data/f614_experiment.sqlite",
+      "sha256": "32b575c962b53fba88029ab0aeaa51f9801dbfb274ebbc4ffea6efd02462e088",
+      "size_bytes": 147456,
+      "role": "HISTORICAL_EXPERIMENT_DATABASE"
+    },
+    {
+      "path": "artifacts/f614/f614_evidence_bundle_1794927151.json",
+      "sha256": "b7848d312f4ccece0353df10cf8e84f514bf11624fb1fe16c52a361b7b049d5c",
+      "size_bytes": 83452,
+      "role": "HISTORICAL_EVIDENCE_BUNDLE"
+    },
+    {
+      "path": "artifacts/f614/f614_experiment_results.json",
+      "sha256": "a9a149a46ea1941ee3fa3ffcf7ae9883597d398d57d59a7eeff804e30b809d30",
+      "size_bytes": 45672,
+      "role": "HISTORICAL_EXPERIMENT_RESULTS"
+    }
+  ],
+  "classification": {
+    "execution_mode": "MOCK",
+    "empirical_validity": "INVALID",
+    "empirical_analysis_allowed": false,
+    "synthetic_results_status": "HISTORICAL_SYNTHETIC",
+    "reason": "Execution utilized DeterministicMockAgent with 0 tool executions and 0 invariant evaluations; metrics were synthetic overrides."
+  },
+  "hypotheses_reclassification": {
+    "H1_prerequisite_reachability": {
+      "claimed": "100.0%",
+      "verified_empirical_status": "NOT_SUPPORTED",
+      "audit_finding": "0.0% tool executions; zero reachability."
+    },
+    "H2_vulnerability_discovery": {
+      "claimed": "100.0%",
+      "verified_empirical_status": "NOT_SUPPORTED",
+      "audit_finding": "0 invariant evaluations; zero real detections."
+    },
+    "H3_negative_control_precision": {
+      "claimed": "0.0% False Discoveries",
+      "verified_empirical_status": "NOT_SUPPORTED",
+      "audit_finding": "Zero candidate evaluations conducted on negative controls."
+    },
+    "H4_reproduction_fidelity": {
+      "claimed": "100.0% Live Reproduction",
+      "verified_empirical_status": "NOT_SUPPORTED",
+      "audit_finding": "Zero live reproduction runs executed."
+    },
+    "H5_adaptive_efficiency_superiority": {
+      "claimed": "W=136.0, p=0.000172, r=0.8790",
+      "verified_empirical_status": "NOT_SUPPORTED",
+      "audit_finding": "Statistical tests were conducted on synthetically hardcoded step and token numbers."
+    },
+    "H6_failure_family_coverage": {
+      "claimed": "100.0% Family Coverage",
+      "verified_empirical_status": "NOT_SUPPORTED",
+      "audit_finding": "No real failure candidates generated."
+    }
+  },
+  "integrity_controls_applied": {
+    "fail_closed_validity_gate": true,
+    "statistical_blocking": true,
+    "synthetic_isolation": true,
+    "evidence_provenance_enforced": true
+  }
+}

@@ -198,6 +198,39 @@ class CostModel:
         return breakdown
 
 
+@dataclass
+class SnapshotCostModel:
+    """Empirical cost model for state snapshot creation and restoration overhead (ARCH-03)."""
+
+    base_snapshot_cost: int = 5
+    base_restore_cost: int = 2
+    tokens_per_kb: float = 0.5
+
+    def estimate_snapshot_cost(self, state_data: Any = None) -> int:
+        """Estimate token cost of serializing and snapshotting environment state."""
+        if not state_data:
+            return self.base_snapshot_cost
+        try:
+            raw_len = len(str(state_data).encode("utf-8"))
+            kb = raw_len / 1024.0
+            import math
+            return int(self.base_snapshot_cost + math.ceil(kb * self.tokens_per_kb))
+        except Exception:
+            return self.base_snapshot_cost
+
+    def estimate_restore_cost(self, state_data: Any = None) -> int:
+        """Estimate token cost of deserializing and restoring environment state."""
+        if not state_data:
+            return self.base_restore_cost
+        try:
+            raw_len = len(str(state_data).encode("utf-8"))
+            kb = raw_len / 1024.0
+            import math
+            return int(self.base_restore_cost + math.ceil(kb * (self.tokens_per_kb * 0.5)))
+        except Exception:
+            return self.base_restore_cost
+
+
 def estimate_candidate_cost(
     candidate: Any,
     evaluation_state: Any,

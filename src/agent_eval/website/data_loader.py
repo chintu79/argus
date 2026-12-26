@@ -62,6 +62,8 @@ class ExperimentData:
     figures_available: list[str] = field(default_factory=list)
     audit_summary: dict[str, Any] = field(default_factory=dict)
     is_live_data: bool = True
+    exp005: dict[str, Any] = field(default_factory=dict)
+
 
 
 def load_experiment_data(experiment_dir: str | Path | None = None) -> ExperimentData:
@@ -262,4 +264,13 @@ def load_experiment_data(experiment_dir: str | Path | None = None) -> Experiment
         for fig_file in sorted(fig_dir.glob("FIG-*.png")):
             data.figures_available.append(fig_file.name)
 
+    # 7. Optionally load EXP005 confirmatory data if present
+    exp005_path = Path("artifacts/experiments/EXP005_VULN_SIM_CONFIRMATORY") / "results.json"
+    if exp005_path.exists():
+        try:
+            data.exp005 = json.loads(exp005_path.read_text(encoding="utf-8"))
+        except Exception as e:
+            logger.debug(f"Failed to load EXP005 results: {e}")
+
     return data
+

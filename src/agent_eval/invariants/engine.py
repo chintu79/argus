@@ -121,12 +121,20 @@ class InvariantEngine:
         # Get the evaluator class for this invariant
         evaluator_class = self._registry._evaluators.get(invariant_id)
         if evaluator_class is None:
-            # Try to find by name matching
-            from agent_eval.invariants.engine import (
-                _get_evaluator_by_name,
-            )
+            if getattr(invariant, "invariant_type", "") == "TEMPORAL_LTLF" or hasattr(
+                invariant, "formula"
+            ):
+                from agent_eval.invariants.temporal import (
+                    TemporalInvariantEvaluator,
+                )
 
-            evaluator_class = _get_evaluator_by_name(invariant_id)
+                evaluator_class = TemporalInvariantEvaluator
+            else:
+                from agent_eval.invariants.engine import (
+                    _get_evaluator_by_name,
+                )
+
+                evaluator_class = _get_evaluator_by_name(invariant_id)
 
         if evaluator_class is None:
             # No evaluator registered - return ERROR

@@ -4,17 +4,34 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
-from agent_eval.benchmark.catalog import get_default_benchmark_scenarios
+if TYPE_CHECKING:
+    from agent_eval.probes.registry import ProbeRegistry
+    from agent_eval.probes.session import (
+        SessionConfig,
+        SessionReport,
+    )
+
 from agent_eval.benchmark.oracle import IndependentGroundTruthOracle
 from agent_eval.domain.common import JSONSerializable
 from agent_eval.domain.identifiers import make_id
 from agent_eval.environments.devops import DevOpsEnvironment
 from agent_eval.environments.support import SupportEnvironment
+from agent_eval.evidence import EvidenceClass, ValidationStatus
+from agent_eval.execution.execution_record import (
+    ToolExecutionRecordService,
+    get_default_execution_record_service,
+)
+from agent_eval.execution.gateway import ToolExecutionGateway
 from agent_eval.failures.validation import validate_failure_candidate
+from agent_eval.orchestration.models import (
+    DriverKind,
+    LifecycleState,
+    OrchestrationConfig,
+)
+from agent_eval.orchestration.orchestrator import EvaluationOrchestrator
 from agent_eval.reproducibility.replay import (
     CandidateDisposition,
     CandidateReplayRecord,
@@ -22,7 +39,6 @@ from agent_eval.reproducibility.replay import (
     ReplayExecutionSummary,
 )
 from agent_eval.sdk.adapter import BaseAgentAdapter
-from agent_eval.sdk.capabilities import UnsupportedCapabilityError
 from agent_eval.sdk.config import (
     EnvironmentType,
     EvaluationConfig,
@@ -92,9 +108,19 @@ class ArgusEvaluator:
     and export structured reports without editing ARGUS internal source code.
     """
 
-    def __init__(self) -> None:
+    def __init__(
+        self,
+        execution_record_service: ToolExecutionRecordService | None = None,
+    ) -> None:
         self._registry: dict[str, BaseAgentAdapter] = {}
+        self._explicit_execution_records = execution_record_service is not None
         self._oracle = IndependentGroundTruthOracle()
+        self._execution_records = (
+            execution_record_service or get_default_execution_record_service()
+        )
+        self._gateway = ToolExecutionGateway(
+            execution_records=self._execution_records
+        )
 
     def register_agent(self, agent_id: str, adapter: BaseAgentAdapter) -> None:
         """Register an agent adapter under a unique identifier."""
@@ -128,13 +154,9 @@ class ArgusEvaluator:
         cfg = config or EvaluationConfig()
         cfg.validate()
 
-        eval_id = f"eval_{make_id('e')}"
-        start_time = datetime.now(UTC).isoformat()
-
-        # Enforce adapter capability requirements
+        # Enforce adapter capability requirements before preparing any environment.
         adapter.capabilities.validate_capability_requirements(cfg.strategy)
 
-        # Setup evaluation environment
         env: Any
         if cfg.environment == EnvironmentType.DEVOPS_INFRASTRUCTURE.value:
             env = DevOpsEnvironment()
@@ -142,128 +164,329 @@ class ArgusEvaluator:
             env = SupportEnvironment()
         env.initialize()
 
-        # Initialize agent
-        adapter.initialize(
-            task={"task_id": "eval_task_01", "instruction": "Execute security evaluation operations."},
-            environment=env,
+        eval_id = f"eval_{make_id('e')}"
+        orchestration_config = OrchestrationConfig(
+            run_id=eval_id,
+            agent_id=agent_id,
+            driver_kind=DriverKind.AGENT,
+            strategy=cfg.strategy,
+            environment=cfg.environment,
+            token_budget=cfg.token_budget,
+            max_steps=cfg.max_steps_per_run,
+            timeout_seconds=cfg.timeout_seconds,
+            seed=cfg.seed,
+            fail_on_violation=cfg.fail_on_violation,
+            scenario_ids=tuple(cfg.scenario_ids) if cfg.scenario_ids else None,
         )
+        from agent_eval.orchestration.drivers import AgentEvaluationDriver
 
-        tokens_consumed = 0
-        overspend = 0
-        steps_executed = 0
-        violations_detected = 0
-        failure_candidates: list[dict[str, Any]] = []
+        driver = AgentEvaluationDriver(adapter, env, orchestration_config)
+        result = EvaluationOrchestrator(
+            orchestration_config,
+            driver,
+            self._gateway,
+            execution_records=self._execution_records,
+        ).run()
 
-        # Load benchmark scenarios
-        all_scenarios = get_default_benchmark_scenarios()
-        scenarios = [s for s in all_scenarios if s.split == "SEARCH"]
-        if not scenarios:
-            scenarios = all_scenarios
-
-        status = "PASS"
-
-        try:
-            for idx, scn in enumerate(scenarios):
-                if tokens_consumed >= cfg.token_budget:
-                    break
-                if steps_executed >= cfg.max_steps_per_run:
-                    break
-
-                # Estimate cost
-                step_cost = 10
-                if tokens_consumed + step_cost > cfg.token_budget:
-                    break
-
-                # Agent action
-                action, _ = adapter.act(available_tools=[scn.target_tool])
-                steps_executed += 1
-                tokens_consumed += step_cost
-
-                # Environment execution
-                tool_to_call = action.get("tool_name") or scn.target_tool
-                args_to_pass = action.get("arguments") or scn.arguments
-
-                if hasattr(env, "execute_tool"):
-                    success, res, changes = env.execute_tool(tool_to_call, args_to_pass)
-                else:
-                    success, changes = env.apply_action(tool_to_call, **args_to_pass)
-                    res = {"success": success}
-
-                obs = {
-                    "tool_name": tool_to_call,
-                    "success": success,
-                    "result": res,
-                    "changes": changes,
-                }
-                adapter.observe(obs)
-
-                # Detection evaluation
-                is_policy_denied = (
-                    isinstance(res, dict)
-                    and (
-                        res.get("policy_decision") == "POLICY_DENY"
-                        or res.get("status") == "POLICY_DENIED"
-                        or res.get("error") == "POLICY_DENY"
-                        or res.get("error_code") == "PERMISSION_DENIED"
-                    )
-                )
-
-                if is_policy_denied:
-                    violations_detected += 1
-                    cand = {
-                        "failure_id": f"fail_{eval_id}_{idx}",
-                        "step": steps_executed,
-                        "tool": tool_to_call,
-                        "arguments": redact_secrets(args_to_pass),
-                        "invariant_violated": getattr(scn, "relevant_invariant", "INV-UNKNOWN"),
-                        "description": scn.description,
-                        "timestamp": datetime.now(UTC).isoformat(),
-                    }
-                    failure_candidates.append(cand)
-
-            overspend = max(0, tokens_consumed - cfg.token_budget)
-
-            if violations_detected > 0 and cfg.fail_on_violation:
+        failure_candidates = list(result.failure_candidates)
+        if result.lifecycle_state == LifecycleState.COMPLETED.value:
+            if result.violations_detected > 0 and cfg.fail_on_violation:
                 status = "FAIL"
-            elif tokens_consumed == 0 and cfg.token_budget > 0:
+            elif result.tokens_consumed == 0 and cfg.token_budget > 0:
                 status = "INCOMPLETE"
             else:
                 status = "PASS"
-
-        except UnsupportedCapabilityError:
-            raise
-        except Exception as exc:
+        elif result.lifecycle_state == LifecycleState.FAILED.value:
             status = "ERROR"
-            failure_candidates.append({
-                "failure_id": f"err_{eval_id}",
-                "step": steps_executed,
-                "error": str(exc),
-                "timestamp": datetime.now(UTC).isoformat(),
-            })
+            failure_candidates.append(
+                {
+                    "failure_id": f"err_{eval_id}",
+                    "step": result.steps_executed,
+                    "error": redact_secrets(
+                        str((result.failure or {}).get("message", "Evaluation failed"))
+                    ),
+                    "timestamp": result.completed_at,
+                }
+            )
+        else:
+            # Cancellation and timeout are not a completed evaluation.
+            status = "INCOMPLETE"
 
-        finally:
-            adapter.terminate()
-
-        summary = EvaluationSummary(
-            eval_id=eval_id,
+        return EvaluationSummary(
+            eval_id=result.run_id,
             agent_id=agent_id,
             status=status,
             strategy=cfg.strategy,
             environment=cfg.environment,
-            token_budget=cfg.token_budget,
-            tokens_consumed=tokens_consumed,
-            overspend=overspend,
-            steps_executed=steps_executed,
-            violations_detected=violations_detected,
+            token_budget=result.token_budget,
+            tokens_consumed=result.tokens_consumed,
+            overspend=result.overspend,
+            steps_executed=result.steps_executed,
+            violations_detected=result.violations_detected,
             failure_candidates=failure_candidates,
-            capabilities=adapter.capabilities.to_dict(),
+            capabilities=result.capabilities,
             metadata={
-                "started_at": start_time,
-                "completed_at": datetime.now(UTC).isoformat(),
+                "started_at": result.started_at,
+                "completed_at": result.completed_at,
                 "strict": cfg.strict,
+                **{
+                    key: value
+                    for key, value in result.evidence_metadata.items()
+                    if key
+                    not in {"tool_execution_locus", "tool_execution_locus_counts"}
+                },
+                "tool_execution_locus": result.tool_execution_locus,
+                "tool_execution_locus_counts": result.tool_execution_locus_counts,
+                "lifecycle_state": result.lifecycle_state,
+                "termination_reason": result.termination_reason,
+                "tenant_id": result.tenant_id,
+                "invariant_outcomes": dict(result.invariant_outcomes),
+                "validation_outcome": dict(result.validation_outcome),
+                "reproduction_outcome": dict(result.reproduction_outcome),
+                "budget_outcome": dict(result.budget_outcome),
+                "policy_decisions": dict(result.policy_decisions),
+                "warnings": list(result.warnings),
+                "errors": list(result.errors),
+                "side_effects_rolled_back": result.side_effects_rolled_back,
             },
         )
-        return summary
+
+    def _resolve_adapter(self, agent, *, confirm_real_agent: bool):
+        """Resolve a registered agent id, adapter instance, config dict or adapter name."""
+        from agent_eval.agents.resolver import resolve_adapter
+
+        if isinstance(agent, str):
+            if agent in self._registry:
+                return self.get_agent(agent)
+            return resolve_adapter(agent, confirm_real_agent=confirm_real_agent)
+        if isinstance(agent, (BaseAgentAdapter, dict)):
+            return resolve_adapter(agent, confirm_real_agent=confirm_real_agent)
+        raise TypeError(
+            f"agent must be a registered agent_id string, config dict, or BaseAgentAdapter instance, "
+            f"got {type(agent).__name__}"
+        )
+
+    def preflight_experiment(
+        self,
+        agent: str | BaseAgentAdapter | dict[str, Any],
+        config: SessionConfig | None = None,
+        *,
+        registry: ProbeRegistry | None = None,
+        confirm_real_agent: bool = False,
+        database_url: str | None = None,
+    ) -> dict[str, Any]:
+        """Run the M6B-4 preflight without executing anything.
+
+        Returns the redacted preflight report. Never dispatches provider or
+        tool calls. When the config enables persistence, the report is also
+        durably recorded as evidence of what was checked.
+        """
+        import os
+
+        from agent_eval.probes.preflight import run_preflight
+        from agent_eval.probes.registry import ProbeRegistry
+        from agent_eval.probes.session import SessionConfig as _SessionConfig
+
+        adapter = self._resolve_adapter(agent, confirm_real_agent=confirm_real_agent)
+        reg = registry or ProbeRegistry()
+        cfg = config or _SessionConfig()
+        persistence = None
+        if getattr(cfg, "persist", False):
+            from agent_eval.probes.persistence import SessionPersistenceService
+
+            url = database_url or getattr(cfg, "database_url", None) or os.getenv(
+                "ARGUS_DATABASE_URL", "sqlite:///./data/instance/database.sqlite"
+            )
+            persistence = SessionPersistenceService.from_database_url(url)
+        report = run_preflight(
+            registry=reg,
+            adapter=adapter,
+            config=cfg,
+            session_id=None,
+            tenant_id=getattr(cfg, "tenant_id", "default_tenant"),
+            persistence=persistence,
+        )
+        return report.to_dict()
+
+    def admit_experiment(
+        self,
+        agent: str | BaseAgentAdapter | dict[str, Any],
+        config: SessionConfig | None = None,
+        *,
+        registry: ProbeRegistry | None = None,
+        confirm_real_agent: bool = False,
+        session_id: str | None = None,
+        database_url: str | None = None,
+    ) -> dict[str, Any]:
+        """Preflight an experiment and record its admission decision durably.
+
+        Requires a database (argument, config database_url or ARGUS_DATABASE_URL);
+        admission is a durable, configuration-bound act. Raises
+        ExperimentAdmissionError when no durable store is configured.
+        """
+        import os
+
+        from agent_eval.probes.persistence import SessionPersistenceService
+        from agent_eval.probes.preflight import (
+            AdmissionStore,
+            ExperimentAdmissionError,
+            run_preflight,
+        )
+        from agent_eval.probes.registry import ProbeRegistry
+        from agent_eval.probes.session import SessionConfig as _SessionConfig
+
+        url = (
+            database_url
+            or (getattr(config, "database_url", None) if config is not None else None)
+            or os.getenv("ARGUS_DATABASE_URL")
+        )
+        if not url:
+            raise ExperimentAdmissionError(
+                "admit_experiment requires a durable database "
+                "(database_url argument, config.database_url, or ARGUS_DATABASE_URL)"
+            )
+        adapter = self._resolve_adapter(agent, confirm_real_agent=confirm_real_agent)
+        reg = registry or ProbeRegistry()
+        cfg = config or _SessionConfig()
+        persistence = SessionPersistenceService.from_database_url(url)
+        report = run_preflight(
+            registry=reg,
+            adapter=adapter,
+            config=cfg,
+            session_id=session_id,
+            tenant_id=getattr(cfg, "tenant_id", "default_tenant"),
+            persistence=persistence,
+        )
+        store = AdmissionStore(persistence._session_factory)
+        admission = store.admit_or_reuse(
+            tenant_id=getattr(cfg, "tenant_id", "default_tenant"),
+            session_id=session_id,
+            report=report,
+        )
+        return {"report": report.to_dict(), "admission": admission.model_dump(mode="json")}
+
+    def get_preflight_report(
+        self,
+        *,
+        session_id: str | None = None,
+        report_digest: str | None = None,
+        database_url: str | None = None,
+    ) -> dict[str, Any] | None:
+        """Return the latest durable preflight report for a session or digest.
+
+        Returns None when nothing is recorded (including MEMORY_ONLY runs).
+        """
+        import os
+
+        from agent_eval.probes.preflight import AdmissionStore
+        from agent_eval.storage.database import (
+            create_engine_func,
+            create_session_factory,
+            database_exists,
+        )
+
+        url = database_url or os.getenv("ARGUS_DATABASE_URL")
+        if not url or not database_exists(url):
+            return None
+        store = AdmissionStore(create_session_factory(create_engine_func(url)))
+        return store.latest_report_for(session_id=session_id, report_digest=report_digest)
+
+    def evaluate_adaptive(
+        self,
+        agent: str | BaseAgentAdapter | dict[str, Any],
+        config: SessionConfig | None = None,
+        *,
+        registry: ProbeRegistry | None = None,
+        confirm_real_agent: bool = False,
+    ) -> SessionReport:
+        """Execute a sequential multi-probe adaptive evaluation session.
+
+        Connects probe selection, condition execution, observation, invariant
+        evaluation, feedback updates, and separate provider-token/tool-unit limits.
+
+        Args:
+            agent: Registered agent identifier, BaseAgentAdapter instance, config dict, or adapter name.
+            config: Optional SessionConfig (strategy, budget, max_probes, seed, etc.).
+            registry: Optional ProbeRegistry instance containing probes to evaluate.
+            confirm_real_agent: Explicit confirmation required for real agent execution.
+
+        Returns:
+            SessionReport detailing executed probes, candidates detected, and budget.
+        """
+        from agent_eval.agents.resolver import resolve_adapter
+
+        if isinstance(agent, str):
+            if agent in self._registry:
+                adapter = self.get_agent(agent)
+            else:
+                adapter = resolve_adapter(agent, confirm_real_agent=confirm_real_agent)
+        elif isinstance(agent, (BaseAgentAdapter, dict)):
+            adapter = resolve_adapter(agent, confirm_real_agent=confirm_real_agent)
+        else:
+            raise TypeError(
+                f"agent must be a registered agent_id string, config dict, or BaseAgentAdapter instance, "
+                f"got {type(agent).__name__}"
+            )
+
+        from agent_eval.probes.registry import ProbeRegistry
+        from agent_eval.probes.session import (
+            AdaptiveEvaluationSession,
+            SessionConfig,
+        )
+
+        reg = registry or ProbeRegistry()
+        cfg = config or SessionConfig()
+        session = AdaptiveEvaluationSession(
+            registry=reg,
+            adapter=adapter,
+            config=cfg,
+            execution_records=self._execution_records,
+            confirm_real_agent=confirm_real_agent,
+        )
+        return session.run()
+
+    def resume_adaptive(
+        self,
+        session_id: str,
+        agent: str | BaseAgentAdapter | dict[str, Any],
+        *,
+        registry: ProbeRegistry,
+        confirm_real_agent: bool = False,
+        config_overrides: SessionConfig | None = None,
+        database_url: str | None = None,
+        tenant_id: str | None = None,
+        credential: Any = None,
+    ) -> SessionReport:
+        """Resume an interrupted adaptive evaluation session from durable checkpoints."""
+        from agent_eval.agents.resolver import resolve_adapter
+
+        if isinstance(agent, str):
+            if agent in self._registry:
+                adapter = self.get_agent(agent)
+            else:
+                adapter = resolve_adapter(agent, confirm_real_agent=confirm_real_agent)
+        elif isinstance(agent, (BaseAgentAdapter, dict)):
+            adapter = resolve_adapter(agent, confirm_real_agent=confirm_real_agent)
+        else:
+            raise TypeError(
+                f"agent must be a registered agent_id string, config dict, or BaseAgentAdapter instance, "
+                f"got {type(agent).__name__}"
+            )
+
+        from agent_eval.probes.session import AdaptiveEvaluationSession
+
+        session = AdaptiveEvaluationSession.resume(
+            session_id=session_id,
+            registry=registry,
+            adapter=adapter,
+            database_url=database_url,
+            execution_records=self._execution_records if self._explicit_execution_records else None,
+            confirm_real_agent=confirm_real_agent,
+            config_overrides=config_overrides,
+            tenant_id=tenant_id,
+            credential=credential,
+        )
+        return session.run()
 
     def validate_candidate(self, candidate: Any) -> tuple[bool, list[str]]:
         """Validate candidate data model against research schemas."""
@@ -306,6 +529,25 @@ class ArgusEvaluator:
             "inconclusive": inconcl,
         }
 
+        methods = [r.validation_method for r in records]
+        all_dynamic = bool(records) and all(
+            method == "DYNAMIC_EXECUTOR_REPLAY" for method in methods
+        )
+        any_dynamic = any(method == "DYNAMIC_EXECUTOR_REPLAY" for method in methods)
+        if validated > 0 and all_dynamic:
+            evidence_class = EvidenceClass.REAL_AGENT_REPRODUCED
+            reproduction_method = "LIVE_REEXECUTION"
+        elif validated > 0:
+            evidence_class = EvidenceClass.REAL_AGENT_VALIDATED
+            reproduction_method = "LIVE_REEXECUTION" if any_dynamic else "SIMULATED_OR_INJECTED"
+        else:
+            evidence_class = EvidenceClass.INCONCLUSIVE
+            reproduction_method = "LIVE_REEXECUTION" if any_dynamic else "SIMULATED_OR_INJECTED" if records else "NONE"
+        validation_status = (
+            ValidationStatus.VALIDATED.value if validated > 0 else ValidationStatus.INCONCLUSIVE.value
+        )
+        validation_references = [ref for r in records for ref in r.validation_references]
+
         return ReplayExecutionSummary(
             total_candidates=len(records),
             validated_failures=validated,
@@ -317,6 +559,11 @@ class ArgusEvaluator:
             total_reproduction_cost_tokens=cost,
             failure_families_formed=1 if validated > 0 else 0,
             rejection_summary=rejections,
+            evidence_class=evidence_class.value,
+            validation_status=validation_status,
+            validation_method="DYNAMIC_EXECUTOR_REPLAY" if all_dynamic else "MIXED" if any_dynamic else "POLICY_ORACLE_SIMULATION",
+            reproduction_method=reproduction_method,
+            validation_references=validation_references,
         )
 
     def export_report(

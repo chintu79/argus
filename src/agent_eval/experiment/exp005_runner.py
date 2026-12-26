@@ -3,6 +3,10 @@
 Enforces execution preflight gate before any initialization, inference,
 or probe evaluation can occur. Supports dry-run inspection without
 executing discovery, replay, or holdout phases.
+
+NOTE: EXP005 uses historical experiment gate validation (HISTORICAL_EXPERIMENT_GATE).
+It is outside the m6b4.preflight/1 admission gate and cannot be reused or executed
+as a controlled experiment under m6b4.preflight/1.
 """
 
 from __future__ import annotations
@@ -21,13 +25,17 @@ from agent_eval.experiment.preflight_gate import (
     EXECUTION_BASELINE_COMMIT,
     DispatcherExecutionError,
     EXP005ExecutionGate,
+    GateMode,
     HistoricalArtifactOverwriteError,
     PreflightGateError,
     PreflightValidationResult,
     SnapshotIntegrityError,
+    normalize_gate_mode,
 )
 
 logger = logging.getLogger("exp005_runner")
+
+ADMISSION_COVERAGE: str = "HISTORICAL_EXPERIMENT_GATE"
 
 
 def get_git_tree_manifest(commit: str = EXECUTION_BASELINE_COMMIT, repo_root: str | Path = ".") -> dict[str, str]:
@@ -339,12 +347,23 @@ runpy.run_path("{entry_p!s}", run_name="__main__")
 class EXP005Runner:
     """Orchestrates safe preflight validation and execution of EXP005 arms."""
 
+    ADMISSION_COVERAGE: str = "HISTORICAL_EXPERIMENT_GATE"
+
     def __init__(
         self,
         arm_config_path: str | Path,
         protocol_path: str | Path = "configs/experiments/exp005_preregistration.json",
         repo_root: str | Path = ".",
+        gate_mode: GateMode | str = GateMode.FROZEN_REPLICATION,
+        *,
+        controlled_experiment: bool = False,
     ):
+        if controlled_experiment:
+            raise RuntimeError(
+                "EXP005 is a historical experiment and cannot be executed as a controlled experiment under m6b4.preflight/1."
+            )
+        self.controlled_experiment = False
+        self.gate_mode = normalize_gate_mode(gate_mode)
         self.arm_config_path = Path(arm_config_path)
         self.protocol_path = Path(protocol_path)
         self.repo_root = Path(repo_root)
@@ -359,6 +378,7 @@ class EXP005Runner:
         self.gate = EXP005ExecutionGate(
             protocol_path=self.protocol_path,
             repo_root=self.repo_root,
+            gate_mode=self.gate_mode,
         )
 
     def preflight_check(
@@ -416,6 +436,9 @@ class EXP005Runner:
                 "source_integrity_valid": gate_result.source_integrity_valid,
                 "overwrite_safe": gate_result.overwrite_safe,
                 "git_committed": gate_result.git_committed,
+                "gate_mode": gate_result.details.get("gate_mode", self.gate_mode.value),
+                "is_frozen_reproduction": gate_result.details.get("is_frozen_reproduction", False),
+                "reproducibility_status": gate_result.details.get("reproducibility_status", "UNKNOWN"),
                 "details": gate_result.details,
             },
             "dry_run": True,
@@ -468,6 +491,8 @@ class EXP005Runner:
         authorized: bool = False,
         orchestrator_entrypoint: str | Path | None = None,
         timeout: int = 1800,
+        *,
+        controlled_experiment: bool = False,
     ) -> DispatcherProcessResult | None:
         """Execute under strict preflight gate and isolated snapshot dispatch.
         
@@ -475,6 +500,11 @@ class EXP005Runner:
         If authorized is False, raises RuntimeError to preserve fail-closed preflight safety.
         If authorized is True, dispatches the approved confirmatory study inside the isolated snapshot.
         """
+        if controlled_experiment:
+            raise RuntimeError(
+                "EXP005 is a historical experiment and cannot be executed as a controlled experiment under m6b4.preflight/1."
+            )
+
         gate_result = self.preflight_check(
             require_git_committed=require_git_committed,
             require_source_integrity=require_source_integrity,

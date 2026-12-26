@@ -84,9 +84,10 @@ class TestSecurityCLICommands:
         assert "Status:          PASS" in result.output
         assert "Vulnerabilities: 0" in result.output
 
-    def test_cli_security_verify_integrity(self, tmp_path: Path) -> None:
+    def test_cli_security_verify_integrity(self, tmp_path: Path, monkeypatch) -> None:
         runner = CliRunner()
         test_dir = tmp_path / "artifacts"
+        monkeypatch.setenv("ARGUS_ARTIFACT_ROOT", str(test_dir))
         test_dir.mkdir()
         (test_dir / "valid.json").write_text('{"status": "ok"}', encoding="utf-8")
 

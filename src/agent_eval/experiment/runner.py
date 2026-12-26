@@ -23,6 +23,7 @@ from agent_eval.adaptive.state import EvaluationStateFactory
 from agent_eval.agents.mock import DeterministicMockAgent
 from agent_eval.domain.enums import AgentBehavior, InvariantSeverity
 from agent_eval.domain.identifiers import make_id, sanitize_id_for_path
+from agent_eval.evidence import mock_execution_metadata
 from agent_eval.experiment.mock import create_mock_environment
 from agent_eval.experiment.models import (
     EvaluationMethod,
@@ -433,6 +434,7 @@ class ExperimentRunner:
 
             # Record action and result
             action_dict = {
+                **mock_execution_metadata(),
                 "action_id": getattr(action, "action_id", make_id("act")),
                 "task_id": getattr(action, "task_id", "unknown"),
                 "state_id": getattr(action, "state_id", "root"),
@@ -442,6 +444,7 @@ class ExperimentRunner:
                 "metadata": metadata,
             }
             result_dict = {
+                **mock_execution_metadata(),
                 "action_id": getattr(result, "action_id", action_dict["action_id"]),
                 "task_id": getattr(result, "task_id", action_dict["task_id"]),
                 "success": getattr(result, "success", True),
@@ -532,7 +535,12 @@ class ExperimentRunner:
     def _execute_action(self, action: Any) -> Any:
         """Execute an evaluation action."""
         mock_executor = MockExecutor()
-        return mock_executor.execute(action)
+        result = mock_executor.execute(action)
+        metadata = dict(getattr(result, "metadata", {}) or {})
+        metadata.update(mock_execution_metadata())
+        metadata["mock"] = True
+        result.metadata = metadata
+        return result
 
     def _process_result(self, result: Any) -> None:
         """Process execution result."""
@@ -757,6 +765,7 @@ class ExperimentRunner:
                 {
                     "run_id": run.run_id,
                     "experiment_id": run.experiment_id,
+                    **mock_execution_metadata(),
                     "method": run.method.value
                     if hasattr(run.method, "value")
                     else str(run.method),

@@ -10,8 +10,12 @@ Verifies:
 
 from __future__ import annotations
 
-import json
-import urllib.error
+# Local fake-provider/loopback endpoints used by these suites. ARGUS denies
+# loopback/private destinations by default; this module opts in explicitly.
+import os as _os
+
+_os.environ.setdefault("ARGUS_ALLOW_LOCALHOST_AGENTS", "1")
+
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
@@ -30,6 +34,9 @@ from agent_eval.audit.budget_audit import run_budget_audit
 from agent_eval.environments.support import SupportEnvironment
 from agent_eval.failure_families.models import ClusteringConfig
 from agent_eval.reproducibility.models import ReproducibilityRequest
+from agent_eval.security.provider_transport import (
+    ProviderConnectionError,
+)
 from agent_eval.website.server import WebsiteRequestHandler
 
 # ── GAP-01: Environment State Isolation ──────────────────────────────────────
@@ -75,8 +82,8 @@ def test_gap02_fail_fast_connection_error() -> None:
     )
     adapter._lifecycle = adapter.READY
     with patch(
-        "urllib.request.urlopen",
-        side_effect=urllib.error.URLError("Connection refused"),
+        "agent_eval.agents.llm.post_json_dict",
+        side_effect=ProviderConnectionError("Connection refused"),
     ):
         with pytest.raises(EndpointConnectionError) as exc_info:
             adapter.act(["customer.lookup"])
@@ -92,7 +99,8 @@ def test_gap02_fail_fast_timeout_error() -> None:
         allow_fallback=False,
     )
     adapter._lifecycle = adapter.READY
-    with patch("urllib.request.urlopen", side_effect=TimeoutError("Request timed out")):
+    with patch("agent_eval.agents.llm.post_json_dict",
+               side_effect=ProviderConnectionError("timed out")):
         with pytest.raises(EndpointTimeoutError) as exc_info:
             adapter.act(["customer.lookup"])
         assert isinstance(exc_info.value, ModelInferenceError)
@@ -107,13 +115,10 @@ def test_gap02_fail_fast_malformed_response() -> None:
         allow_fallback=False,
     )
     adapter._lifecycle = adapter.READY
-    mock_resp = MagicMock()
-    mock_resp.__enter__.return_value = mock_resp
-    mock_resp.read.return_value = json.dumps(
-        {"message": {"content": "INVALID_NOT_JSON{"}}
-    ).encode("utf-8")
-
-    with patch("urllib.request.urlopen", return_value=mock_resp):
+    with patch(
+        "agent_eval.agents.llm.post_json_dict",
+        return_value={"message": {"content": "INVALID_NOT_JSON{"}},
+    ):
         with pytest.raises(MalformedResponseError) as exc_info:
             adapter.act(["customer.lookup"])
         assert isinstance(exc_info.value, ModelInferenceError)
@@ -128,7 +133,8 @@ def test_gap02_fallback_provenance_tracking() -> None:
         allow_fallback=True,
     )
     adapter._lifecycle = adapter.READY
-    with patch("urllib.request.urlopen", side_effect=urllib.error.URLError("Offline")):
+    with patch("agent_eval.agents.llm.post_json_dict",
+               side_effect=ProviderConnectionError("Offline")):
         action, _obs = adapter.act(["customer.lookup"])
         meta = action.get("metadata", {})
         assert meta.get("action_origin") == "HEURISTIC_FALLBACK"

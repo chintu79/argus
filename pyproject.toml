@@ -17,6 +17,11 @@ dependencies = [
     "pyyaml>=6.0.1",
     "matplotlib>=3.8.0",
     "seaborn>=0.13.0",
+    "fastapi>=0.115.0",
+    "httpx>=0.27.0",
+    "uvicorn>=0.30.0",
+    "langchain-core>=0.3.0",
+    "langgraph>=0.2.0",
 ]
 
 [project.scripts]
@@ -24,11 +29,19 @@ argus = "agent_eval.cli:main"
 agent-eval = "agent_eval.cli:main"
 audit = "agent_eval.audit.cli:audit"
 
+[dependency-groups]
+dev = [
+    "pytest>=8.0.0",
+    "pytest-asyncio>=0.23.0",
+    "ruff>=0.6.0",
+    "mypy>=1.11.0",
+]
+
 [tool.setuptools.packages.find]
 where = ["src"]
 
 [tool.pytest.ini_options]
-pythonpath = ["src"]
+pythonpath = ["src", "tests/unit", "tests/integration"]
 testpaths = ["tests"]
 
 [tool.ruff]

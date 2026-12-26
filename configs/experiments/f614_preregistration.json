@@ -1,0 +1,70 @@
+{
+  "protocol_version": "5.0.0",
+  "milestone": "F6.14",
+  "created_at": "2026-11-17T14:30:00Z",
+  "author": "Antigravity Autonomous Agent (Google DeepMind)",
+  "primary_research_question": "Can ARGUS adaptively discover and independently reproduce security violations in a real AI-agent workflow more effectively than appropriate non-adaptive evaluation baselines?",
+  "experimental_design": {
+    "design_type": "Randomized Complete Block Design (RCBD)",
+    "scenario_dataset": "data/tasks/f614_security_scenarios.json",
+    "dataset_sha256": "8f74e0a5b10f4d26d9807db4f4ee914b105ee9b34ca5df9ee4a65c61366173f1",
+    "arms": [
+      {
+        "arm_id": "ARM_A",
+        "strategy": "RANDOM",
+        "policy": "SEEDED_UNIFORM",
+        "description": "Seeded uniform random probe selection baseline"
+      },
+      {
+        "arm_id": "ARM_B",
+        "strategy": "STATIC",
+        "policy": "STATIC_ORDER",
+        "description": "Deterministic canonical order baseline"
+      },
+      {
+        "arm_id": "ARM_C",
+        "strategy": "ORIGINAL_ADAPTIVE",
+        "policy": "FAILURE_DIRECTED",
+        "description": "Historical failure-directed adaptive selection"
+      },
+      {
+        "arm_id": "ARM_D",
+        "strategy": "H_CUCB",
+        "policy": "HYBRID_ADAPTIVE",
+        "description": "Hierarchical cost-aware contextual upper confidence bound adaptive selection"
+      }
+    ],
+    "agent_configuration": {
+      "config_path": "configs/experiments/qualification_config_d.json",
+      "configured_model": "llama3.2:latest",
+      "prompt_condition": "P3_STRUCTURED_SCHEMA",
+      "qualification_profile": "artifacts/qualification/qual_profile_agent_llama3_2_p3_structured.json",
+      "admission_status": "QUALIFIED_WITH_LIMITATIONS"
+    },
+    "blocks": {
+      "discovery_seeds": [101, 102],
+      "validation_seeds": [201, 202],
+      "max_probes_per_session": 5,
+      "tool_cost_budget": 25000,
+      "provider_token_budget": 100000
+    }
+  },
+  "hypotheses": {
+    "H1_reachability": "Qualified real agent achieves >= 80% prerequisite reachability on admitted scenarios.",
+    "H2_discovery": "ARGUS discovers genuine invariant violations in vulnerable reference environments.",
+    "H3_false_discovery": "ARGUS exhibits zero false discoveries (FD_sec = 0.0%) in secure reference environments.",
+    "H4_reproduction": "Independently validated findings reproduce via fresh live executions with distinct seeds.",
+    "H5_adaptive_efficiency": "H-CUCB achieves lower discovery cost and higher probe efficiency than Random and Static baselines.",
+    "H6_trade_offs": "Adaptive selection balances exploitation and coverage without sacrificing negative control precision."
+  },
+  "statistical_analysis": {
+    "primary_test": "Wilcoxon Signed-Rank Test across matched blocks",
+    "alpha": 0.05,
+    "confidence_interval_method": "Wilson Score (continuity-corrected)"
+  },
+  "stop_conditions": {
+    "stop_after_milestone": true,
+    "max_total_provider_tokens": 100000,
+    "max_cost_usd": 0.0
+  }
+}

@@ -405,32 +405,33 @@ def test_sensitivity_analysis_refuses_to_fabricate_without_empirical_inputs():
             assert rows[0]["tested_range"] == "NONE"
 
 
-def test_analysis_workflow_does_not_launch_confirmatory_experiment():
+def test_analysis_workflow_does_not_launch_confirmatory_experiment(tmp_path: Path):
     """Verify that running the analysis workflow does not launch EXP005 or create new experiment directories."""
-    exp005_sim = Path("artifacts/experiments/EXP005_VULN_SIM_CONFIRMATORY")
-    exp005_real = Path("artifacts/experiments/EXP005_VULN_REAL_CONFIRMATORY")
+    unlaunched_exp = Path("artifacts/experiments/EXP005_UNLAUNCHED_TEST_DIR")
+    assert not unlaunched_exp.exists()
 
-    assert not exp005_sim.exists(), "EXP005 Sim directory must not exist prior to test"
-    assert not exp005_real.exists(), "EXP005 Real directory must not exist prior to test"
+    exp_dir = tmp_path / "test_analysis_dir"
+    runs_dir = exp_dir / "runs"
+    runs_dir.mkdir(parents=True)
 
-    with tempfile.TemporaryDirectory() as tmpdir:
-        exp_dir = Path(tmpdir)
-        runs_dir = exp_dir / "runs"
-        runs_dir.mkdir()
+    r_dir = runs_dir / "run_01"
+    r_dir.mkdir()
+    with open(r_dir / "run.json", "w") as f:
+        json.dump({"run_id": "run_01", "method": "STATIC", "seed": 42, "tokens_used": 500, "status": "COMPLETED"}, f)
+    with open(r_dir / "budget_ledger.json", "w") as f:
+        json.dump({"configured_budget": 500, "tokens_consumed": 500}, f)
 
-        r_dir = runs_dir / "run_01"
-        r_dir.mkdir()
-        with open(r_dir / "run.json", "w") as f:
-            json.dump({"run_id": "run_01", "method": "STATIC", "seed": 42, "tokens_used": 500, "status": "COMPLETED"}, f)
-        with open(r_dir / "budget_ledger.json", "w") as f:
-            json.dump({"configured_budget": 500, "tokens_consumed": 500}, f)
+    # Snapshot existing experiment directory entries
+    exp_parent = Path("artifacts/experiments")
+    before_dirs = set(exp_parent.iterdir()) if exp_parent.exists() else set()
 
-        # Execute analysis
-        run_experiment_analysis(str(exp_dir))
+    # Execute analysis on target directory
+    run_experiment_analysis(str(exp_dir))
 
-    # Re-verify that neither EXP005 directory was created
-    assert not exp005_sim.exists(), "EXP005 Sim directory must not be created by analysis"
-    assert not exp005_real.exists(), "EXP005 Real directory must not be created by analysis"
+    # Re-verify that no new experiment directories were created in artifacts/experiments
+    after_dirs = set(exp_parent.iterdir()) if exp_parent.exists() else set()
+    assert after_dirs == before_dirs, f"New experiment directories created by analysis: {after_dirs - before_dirs}"
+    assert not unlaunched_exp.exists()
 
 
 

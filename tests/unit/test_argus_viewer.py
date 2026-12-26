@@ -58,9 +58,10 @@ def test_viewer_generate_html_report():
         assert "Methodological Boundary Notice" in html
 
 
-def test_viewer_cli_commands():
+def test_viewer_cli_commands(monkeypatch):
     """Verify 'argus view' CLI command in terminal and HTML export modes."""
     with tempfile.TemporaryDirectory() as tmpdir:
+        monkeypatch.setenv("ARGUS_ARTIFACT_ROOT", tmpdir)
         summary = run_demo(
             budget_tokens=200,
             seed=7,

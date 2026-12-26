@@ -22,6 +22,16 @@ uv.lock
 artifacts/
 data/raw/
 data/processed/
+data/instance/
+*.sqlite
+*.sqlite-shm
+*.sqlite-wal
+*.db
+.argus_audit/
+.argus_replay/
+.hallmark/
+.pytest_cache/
+dist/
 
 # Coverage
 .coverage

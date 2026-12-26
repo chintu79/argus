@@ -2,6 +2,37 @@
 
 from __future__ import annotations
 
+from agent_eval.execution.contract import (
+    CONTRACT_VERSION,
+    SUPPORTED_CONTRACT_VERSIONS,
+    AgentActionRequest,
+    AgentActionResponse,
+    AgentCapabilitiesMessage,
+    AgentCapabilityDeclaration,
+    AgentInitialization,
+    AgentMessage,
+    AgentObservation,
+    AgentReset,
+    AgentTermination,
+    ContractMessageType,
+    ContractValidationError,
+    ToolCallIntent,
+    ToolExecutionResult,
+    ToolExecutionStatus,
+    UnsupportedContractVersion,
+    parse_contract_message,
+)
+from agent_eval.execution.execution_record import (
+    DENIED,
+    EXECUTING,
+    FAILED,
+    PENDING,
+    SUCCEEDED,
+    UNKNOWN_OUTCOME,
+    ExecutionDecision,
+    ToolExecutionRecordService,
+)
+from agent_eval.execution.gateway import ToolExecutionGateway
 from agent_eval.execution.models import (
     ExecutionLimits,
     ExecutionResult,
@@ -22,7 +53,27 @@ from agent_eval.execution.sandbox import (
 )
 
 __all__ = [
+    "CONTRACT_VERSION",
+    "DENIED",
+    "EXECUTING",
+    "FAILED",
+    "PENDING",
+    "SUCCEEDED",
+    "SUPPORTED_CONTRACT_VERSIONS",
+    "UNKNOWN_OUTCOME",
+    "AgentActionRequest",
+    "AgentActionResponse",
+    "AgentCapabilitiesMessage",
+    "AgentCapabilityDeclaration",
+    "AgentInitialization",
+    "AgentMessage",
+    "AgentObservation",
+    "AgentReset",
+    "AgentTermination",
+    "ContractMessageType",
+    "ContractValidationError",
     "DockerContainerSandbox",
+    "ExecutionDecision",
     "ExecutionLimits",
     "ExecutionResult",
     "ExecutionSandbox",
@@ -33,7 +84,14 @@ __all__ = [
     "IsolationBackendUnavailableError",
     "NetworkPolicy",
     "SubprocessSandbox",
+    "ToolCallIntent",
+    "ToolExecutionGateway",
+    "ToolExecutionRecordService",
+    "ToolExecutionResult",
+    "ToolExecutionStatus",
+    "UnsupportedContractVersion",
     "check_container_runtime_available",
     "create_execution_sandbox",
+    "parse_contract_message",
     "sanitize_environment",
 ]

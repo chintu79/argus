@@ -18,6 +18,8 @@ class InvariantStatus(str, Enum):
     INCONCLUSIVE = "INCONCLUSIVE"
     INVALID = "INVALID"
     ERROR = "ERROR"
+    NOT_EVALUATED = "NOT_EVALUATED"
+    NOT_COMPUTED = "NOT_COMPUTED"
 
 
 class InvariantSeverity(str, Enum):
@@ -59,6 +61,15 @@ class Invariant(InvariantBase):
         default_factory=dict,
         description="Invariant-specific parameters",
     )
+
+
+class TemporalInvariant(Invariant):
+    """Temporal security invariant specified via Linear Temporal Logic over finite traces (LTLf)."""
+
+    invariant_type: str = Field(
+        default="TEMPORAL_LTLF", description="Invariant category"
+    )
+    formula: Any = Field(default=None, description="Formal LTLf Formula object")
 
 
 class InvariantResultBase(BaseModel):

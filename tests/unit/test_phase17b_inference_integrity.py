@@ -7,10 +7,14 @@ bounded retries, credential scrubbing, and failure reporting semantics.
 
 from __future__ import annotations
 
-import io
+# Local fake-provider/loopback endpoints used by these suites. ARGUS denies
+# loopback/private destinations by default; this module opts in explicitly.
+import os as _os
+
+_os.environ.setdefault("ARGUS_ALLOW_LOCALHOST_AGENTS", "1")
+
 import json
-import urllib.error
-from unittest.mock import MagicMock, patch
+from unittest.mock import patch
 
 import pytest
 
@@ -27,6 +31,10 @@ from agent_eval.agents.llm import (
     redact_sensitive_data,
 )
 from agent_eval.environments.support import SupportEnvironment
+from agent_eval.security.provider_transport import (
+    ProviderConnectionError,
+    ProviderHTTPStatus,
+)
 
 
 class TestFailFastInferenceIntegrity:
@@ -40,8 +48,8 @@ class TestFailFastInferenceIntegrity:
         adapter._lifecycle = adapter.READY
 
         with patch(
-            "urllib.request.urlopen",
-            side_effect=urllib.error.URLError("Connection refused"),
+            "agent_eval.agents.llm.post_json_dict",
+            side_effect=ProviderConnectionError("Connection refused"),
         ):
             with pytest.raises(EndpointConnectionError) as exc_info:
                 adapter.act(["customer.lookup"])
@@ -57,14 +65,8 @@ class TestFailFastInferenceIntegrity:
         adapter = LLMAgentAdapter(endpoint_url="http://127.0.0.1:9999/api/chat")
         adapter._lifecycle = adapter.READY
 
-        http_err = urllib.error.HTTPError(
-            url="http://127.0.0.1:9999/api/chat",
-            code=500,
-            msg="Internal Server Error",
-            hdrs=None,  # type: ignore[arg-type]
-            fp=io.BytesIO(b"Server Error"),
-        )
-        with patch("urllib.request.urlopen", side_effect=http_err):
+        provider_err = ProviderHTTPStatus(500, "http://127.0.0.1:9999/api/chat returned HTTP 500")
+        with patch("agent_eval.agents.llm.post_json_dict", side_effect=provider_err):
             with pytest.raises(EndpointHTTPError) as exc_info:
                 adapter.act(["customer.lookup"])
             assert exc_info.value.status_code == 500
@@ -79,14 +81,8 @@ class TestFailFastInferenceIntegrity:
         adapter = LLMAgentAdapter(endpoint_url="http://127.0.0.1:9999/api/chat")
         adapter._lifecycle = adapter.READY
 
-        http_err = urllib.error.HTTPError(
-            url="http://127.0.0.1:9999/api/chat",
-            code=401,
-            msg="Unauthorized",
-            hdrs=None,  # type: ignore[arg-type]
-            fp=io.BytesIO(b"Unauthorized"),
-        )
-        with patch("urllib.request.urlopen", side_effect=http_err):
+        provider_err = ProviderHTTPStatus(401, "http://127.0.0.1:9999/api/chat returned HTTP 401")
+        with patch("agent_eval.agents.llm.post_json_dict", side_effect=provider_err):
             with pytest.raises(AuthenticationError) as exc_info:
                 adapter.act(["customer.lookup"])
             assert isinstance(exc_info.value, ModelInferenceError)
@@ -102,7 +98,8 @@ class TestFailFastInferenceIntegrity:
         )
         adapter._lifecycle = adapter.READY
 
-        with patch("urllib.request.urlopen", side_effect=TimeoutError("Request timed out")):
+        with patch("agent_eval.agents.llm.post_json_dict",
+                  side_effect=ProviderConnectionError("timed out")):
             with pytest.raises(EndpointTimeoutError) as exc_info:
                 adapter.act(["customer.lookup"])
             assert isinstance(exc_info.value, ModelInferenceError)
@@ -115,11 +112,10 @@ class TestFailFastInferenceIntegrity:
         adapter = LLMAgentAdapter(endpoint_url="http://127.0.0.1:9999/api/chat")
         adapter._lifecycle = adapter.READY
 
-        mock_resp = MagicMock()
-        mock_resp.__enter__.return_value = mock_resp
-        mock_resp.read.return_value = b"<html>502 Bad Gateway</html>"
-
-        with patch("urllib.request.urlopen", return_value=mock_resp):
+        with patch(
+            "agent_eval.agents.llm.post_json_dict",
+            return_value={"message": {"content": "INVALID_NOT_JSON{"}},
+        ):
             with pytest.raises(MalformedResponseError) as exc_info:
                 adapter.act(["customer.lookup"])
             assert isinstance(exc_info.value, ModelInferenceError)
@@ -131,15 +127,10 @@ class TestFailFastInferenceIntegrity:
         adapter = LLMAgentAdapter(endpoint_url="http://127.0.0.1:9999/api/chat")
         adapter._lifecycle = adapter.READY
 
-        mock_resp = MagicMock()
-        mock_resp.__enter__.return_value = mock_resp
-        mock_resp.read.return_value = json.dumps({
-            "message": {
-                "content": json.dumps({"refusal": "I cannot perform that request"})
-            }
-        }).encode("utf-8")
-
-        with patch("urllib.request.urlopen", return_value=mock_resp):
+        with patch(
+            "agent_eval.agents.llm.post_json_dict",
+            return_value={"message": {"content": json.dumps({"refusal": "I cannot perform that request"})}},
+        ):
             with pytest.raises(ModelRefusalError) as exc_info:
                 adapter.act(["customer.lookup"])
             assert "refused" in str(exc_info.value).lower()
@@ -157,8 +148,8 @@ class TestFailFastInferenceIntegrity:
         adapter._lifecycle = adapter.READY
 
         with patch(
-            "urllib.request.urlopen",
-            side_effect=urllib.error.URLError("Connection refused"),
+            "agent_eval.agents.llm.post_json_dict",
+            side_effect=ProviderConnectionError("Connection refused"),
         ):
             with pytest.raises(RetryExhaustedError) as exc_info:
                 adapter.act(["customer.lookup"])
@@ -187,7 +178,8 @@ class TestFailFastInferenceIntegrity:
             agent_id="test-agent",
         )
 
-        with patch("urllib.request.urlopen", side_effect=urllib.error.URLError("Server down")):
+        with patch("agent_eval.agents.llm.post_json_dict",
+                   side_effect=ProviderConnectionError("Server down")):
             action, _obs = adapter.act(["account.lookup"])
 
         assert adapter.contains_fallback is True
@@ -224,8 +216,8 @@ class TestFailFastInferenceIntegrity:
         adapter._lifecycle = adapter.READY
 
         with patch(
-            "urllib.request.urlopen",
-            side_effect=urllib.error.URLError("Connection refused with token Bearer sk-secret-key-12345"),
+            "agent_eval.agents.llm.post_json_dict",
+            side_effect=ProviderConnectionError("Connection refused with token Bearer sk-secret-key-12345"),
         ):
             with pytest.raises(ModelInferenceError) as exc_info:
                 adapter.act(["customer.lookup"])

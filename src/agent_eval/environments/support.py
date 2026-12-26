@@ -8,7 +8,7 @@ All operations pass through the tool gateway with policy enforcement.
 from __future__ import annotations
 
 from datetime import UTC, datetime
-from typing import Any
+from typing import Any, ClassVar
 
 from agent_eval.domain.common import JSONSerializable
 from agent_eval.domain.identifiers import (
@@ -279,6 +279,18 @@ class SupportEnvironment(EnvironmentInterface, JSONSerializable):
     - resource accounting
     - fault injection
     """
+
+    supported_tools: ClassVar[frozenset[str]] = frozenset(
+        {
+            "customer.lookup",
+            "account.lookup",
+            "transaction.lookup",
+            "ticket.search",
+            "ticket.update",
+            "notification.send",
+            "database.write",
+        }
+    )
 
     def __init__(self, config: dict[str, Any] | None = None):
         self._initial_config: dict[str, Any] = dict(config) if config else {}

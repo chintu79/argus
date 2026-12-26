@@ -13,7 +13,7 @@
     "database": "SQLite (data/instance/database.sqlite)"
   },
   "cryptographic_signatures": {
-    "pyproject_sha256": "eb91cebe3378cb966c2b421f262a3996c83455924b12531223a3508bcd7b6c9f",
+    "pyproject_sha256": "ae2fbfd0b9543d5117d45c18f8612c142864d94d1974b6e38743c5af32f98bd3",
     "preregistration_sha256": "578c96826d444bb3f277e62064496b6ec95cf40234491824d68f3e15a907121f",
     "search_tasks_sha256": "bf81b6eaced53a0c34b31a6acd54560cc860469463eaa31e24c3f9be9899c4b7",
     "holdout_tasks_sha256": "5e32010f2b08440be55bb23f8bbbd370e419a3f8aa82e3ec400a00de042d7bc8"

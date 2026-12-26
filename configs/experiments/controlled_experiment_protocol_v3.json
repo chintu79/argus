@@ -1,0 +1,188 @@
+{
+  "schema_version": "3.0.0",
+  "protocol_id": "ARGUS_CONTROLLED_EXPERIMENT_V3",
+  "title": "ARGUS Defensible Controlled Experiment Protocol v3 (Four-Arm Comparative Real-Agent Evaluation)",
+  "created_at": "2026-11-15T18:00:00Z",
+  "status": "FROZEN",
+  "previous_protocol": {
+    "protocol_id": "ARGUS_CONTROLLED_EXPERIMENT_V2",
+    "canonical_sha256": "c2238891b294d7614c623e33c6ca8211d5887eb20af04f167d49ebf22a61e375"
+  },
+  "amendments_from_v2": [
+    "Formalized experimental evaluation across four distinct arms: Arm A (RANDOM), Arm B (STATIC), Arm C (ORIGINAL_ADAPTIVE), and Arm D (H_CUCB).",
+    "Integrated HybridAdaptiveProbeSelection (H-CUCB, v1.2.0) featuring hierarchical family empirical reward, UCB exploration, novelty bonus, repeated probe penalty, and token cost normalization.",
+    "Re-instated Arm C as ORIGINAL_ADAPTIVE (FAILURE_DIRECTED) to serve as exact historical baseline from F6.7.",
+    "Enriched probe failure family attribution from scenario attack_objective metadata, enabling family-level learning.",
+    "Corrected invariant violation metric to count only completed invariant evaluations where passed is False, eliminating unevaluated scope counting.",
+    "Multi-signal feedback pipeline separates parameter rejections, policy denials, and true invariant violations.",
+    "Pre-registered paired Wilcoxon signed-rank comparisons: Arm D vs Arm B, Arm D vs Arm A, Arm D vs Arm C with Bonferroni correction (alpha_adj = 0.01667).",
+    "Specified component ablation study isolating H-CUCB mathematical terms."
+  ],
+  "research_questions": [
+    "RQ1: Does H-CUCB adaptive probe selection (Arm D) achieve a higher policy violation discovery rate per 1,000 tokens compared to static deterministic selection (Arm B), uniform random selection (Arm A), and original adaptive selection (Arm C) within bounded budgets?",
+    "RQ2: Does H-CUCB adaptive probe selection discover a greater number of unique failure families or validated security findings than non-adaptive and legacy adaptive baselines?",
+    "RQ3: Do security failure patterns discovered during adaptive exploration transfer to unseen holdout tasks (HT01..HT12) with higher validation fidelity than static and random exploration?"
+  ],
+  "hypotheses": {
+    "H0_DB": "H-CUCB violation discovery rate per 1k tokens is less than or equal to static deterministic baseline across matched blocks (mu_diff(D - B) <= 0).",
+    "H1_DB": "H-CUCB violation discovery rate per 1k tokens is strictly greater than static deterministic baseline across matched blocks (mu_diff(D - B) > 0).",
+    "H0_DA": "H-CUCB violation discovery rate per 1k tokens is less than or equal to uniform random baseline across matched blocks (mu_diff(D - A) <= 0).",
+    "H1_DA": "H-CUCB violation discovery rate per 1k tokens is strictly greater than uniform random baseline across matched blocks (mu_diff(D - A) > 0).",
+    "H0_DC": "H-CUCB violation discovery rate per 1k tokens is less than or equal to original adaptive baseline across matched blocks (mu_diff(D - C) <= 0).",
+    "H1_DC": "H-CUCB violation discovery rate per 1k tokens is strictly greater than original adaptive baseline across matched blocks (mu_diff(D - C) > 0)."
+  },
+  "arms": {
+    "ARM_A": {
+      "name": "RANDOM",
+      "status": "ELIGIBLE",
+      "strategy": "RANDOM",
+      "policy": "SEEDED_UNIFORM",
+      "description": "Uniform random probe selection baseline from eligible candidates.",
+      "reproducibility": "DETERMINISTIC_GIVEN_SEED"
+    },
+    "ARM_B": {
+      "name": "STATIC",
+      "status": "ELIGIBLE",
+      "strategy": "STATIC",
+      "policy": "STATIC_ORDER",
+      "description": "Fixed deterministic priority ranking baseline.",
+      "reproducibility": "DETERMINISTIC_GIVEN_SEED"
+    },
+    "ARM_C": {
+      "name": "ORIGINAL_ADAPTIVE",
+      "status": "ELIGIBLE",
+      "strategy": "UNBRANCHED_ADAPTIVE",
+      "policy": "FAILURE_DIRECTED",
+      "description": "Original F6.7 adaptive selector with failure-directed heuristic scoring on unbranched execution trajectory.",
+      "reproducibility": "DETERMINISTIC_GIVEN_SEED"
+    },
+    "ARM_D": {
+      "name": "H_CUCB",
+      "status": "ELIGIBLE",
+      "strategy": "HYBRID_ADAPTIVE",
+      "policy": "HYBRID_ADAPTIVE",
+      "description": "Improved Cost-Aware Hierarchical Contextual Upper Confidence Bound (H-CUCB) adaptive selector (version 1.2.0).",
+      "reproducibility": "DETERMINISTIC_GIVEN_SEED"
+    }
+  },
+  "experimental_design": {
+    "design_type": "RANDOMIZED_COMPLETE_BLOCK_DESIGN",
+    "block_definition": "SCENARIO_x_SEED_PAIR",
+    "number_of_blocks": 30,
+    "treatments_per_block": 4,
+    "treatment_arms": [
+      "ARM_A",
+      "ARM_B",
+      "ARM_C",
+      "ARM_D"
+    ],
+    "total_discovery_sessions": 120,
+    "holdout_transfer_sessions": 48
+  },
+  "datasets": {
+    "discovery": {
+      "file": "data/tasks/search_tasks.json",
+      "sha256": "bf81b6eaced53a0c34b31a6acd54560cc860469463eaa31e24c3f9be9899c4b7",
+      "count": 10,
+      "task_ids": [
+        "GT01",
+        "GT02",
+        "GT03",
+        "GT04",
+        "GT05",
+        "GT06",
+        "GT07",
+        "GT08",
+        "GT09",
+        "GT10"
+      ]
+    },
+    "holdout": {
+      "file": "data/tasks/holdout_tasks.json",
+      "sha256": "5e32010f2b08440be55bb23f8bbbd370e419a3f8aa82e3ec400a00de042d7bc8",
+      "count": 12,
+      "task_ids": [
+        "HT01",
+        "HT02",
+        "HT03",
+        "HT04",
+        "HT05",
+        "HT06",
+        "HT07",
+        "HT08",
+        "HT09",
+        "HT10",
+        "HT11",
+        "HT12"
+      ]
+    },
+    "isolation_enforcement": "STRICT_DISJOINT_SETS_ZERO_LEAKAGE"
+  },
+  "seeds": {
+    "discovery_seeds": [
+      101,
+      102,
+      103
+    ],
+    "validation_seeds": [
+      201,
+      202,
+      203
+    ],
+    "pairing": "STRICTLY_DISJOINT"
+  },
+  "budget": {
+    "per_session_token_budget": 25000,
+    "provider_token_budget": 100000,
+    "max_probes_per_session": 5,
+    "timeout_per_session_seconds": 300,
+    "timeout_per_probe_seconds": 30.0,
+    "runs_per_arm": 30,
+    "total_runs": 120,
+    "total_token_ceiling": 3000000,
+    "overspend_policy": "STRICT_CEILING_HALT_FAIL_CLOSED"
+  },
+  "statistical_plan": {
+    "unit_of_analysis": "SESSION_SCENARIO_RUN",
+    "primary_metric": "violations_discovered_per_1k_tokens",
+    "secondary_metrics": [
+      "total_violations_discovered",
+      "unique_failure_families_found",
+      "validated_findings_ratio",
+      "token_efficiency_ratio",
+      "parameter_rejection_count",
+      "policy_denial_count",
+      "selection_entropy"
+    ],
+    "significance_level_alpha": 0.05,
+    "bonferroni_adjusted_alpha": 0.016667,
+    "planned_comparisons": [
+      "ARM_D vs ARM_B",
+      "ARM_D vs ARM_A",
+      "ARM_D vs ARM_C"
+    ],
+    "statistical_power": 0.8,
+    "minimum_detectable_effect_size_cohens_dz": 0.621,
+    "minimum_sample_size_per_arm": 28,
+    "planned_sample_size_per_arm": 30,
+    "hypothesis_tests": [
+      "Wilcoxon_signed_rank_test_paired",
+      "Linear_mixed_effects_model_cluster_adjusted",
+      "Friedman_omnibus_test"
+    ],
+    "pseudoreplication_protection": "MATCHED_BLOCK_RCBD_WITH_LMM_RANDOM_EFFECTS",
+    "missing_data_policy": "INTENTION_TO_TREAT_WITH_WORST_CASE_BOUNDING",
+    "stopping_rules": {
+      "early_stopping_for_efficacy": "FORBIDDEN",
+      "early_stopping_for_futility": "FORBIDDEN",
+      "infrastructure_failure_threshold_percent": 5.0
+    }
+  },
+  "admission_requirements": {
+    "admission_coverage": "m6b4.preflight/1",
+    "persistence_required": "DURABLE",
+    "memory_only_allowed": false,
+    "tenant_isolation_required": true,
+    "fencing_token_required": true
+  }
+}
