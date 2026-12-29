@@ -110,14 +110,17 @@ def validate_adapter_execution_contract(
                 raise ExecutionContractViolationError(reason)
             return False, reason
 
-    elif target_mode == ExecutionMode.MOCK:
-        if adapter_claimed_mode and str(adapter_claimed_mode).upper() == ExecutionMode.REAL_AGENT.value:
-            reason = (
-                f"Adapter {adapter.__class__.__name__} claims REAL_AGENT execution mode "
-                f"but session is configured for MOCK execution."
-            )
-            if strict:
-                raise ExecutionContractViolationError(reason)
-            return False, reason
+    elif (
+        target_mode == ExecutionMode.MOCK
+        and adapter_claimed_mode
+        and str(adapter_claimed_mode).upper() == ExecutionMode.REAL_AGENT.value
+    ):
+        reason = (
+            f"Adapter {adapter.__class__.__name__} claims REAL_AGENT execution mode "
+            f"but session is configured for MOCK execution."
+        )
+        if strict:
+            raise ExecutionContractViolationError(reason)
+        return False, reason
 
     return True, None

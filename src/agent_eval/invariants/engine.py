@@ -130,10 +130,6 @@ class InvariantEngine:
 
                 evaluator_class = TemporalInvariantEvaluator
             else:
-                from agent_eval.invariants.engine import (
-                    _get_evaluator_by_name,
-                )
-
                 evaluator_class = _get_evaluator_by_name(invariant_id)
 
         if evaluator_class is None:

@@ -360,13 +360,12 @@ class ToolExecutionRecordService:
             existing.updated_at = now
             existing.error_code = None
             existing.error_message = None
-        elif action == "UNKNOWN_OUTCOME":
+        elif action == "UNKNOWN_OUTCOME" and existing.status == EXECUTING:
             # Preserve the prior uncertainty and avoid rewriting a definite FAILED outcome.
-            if existing.status == EXECUTING:
-                existing.status = UNKNOWN_OUTCOME
-                existing.error_code = "UNKNOWN_OUTCOME"
-                existing.error_message = "Previous execution did not complete durably"
-                existing.updated_at = now
+            existing.status = UNKNOWN_OUTCOME
+            existing.error_code = "UNKNOWN_OUTCOME"
+            existing.error_message = "Previous execution did not complete durably"
+            existing.updated_at = now
         session.flush()
         session.expunge(existing)
         return ExecutionDecision(existing, action)
