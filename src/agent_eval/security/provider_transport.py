@@ -144,7 +144,10 @@ def _validate_addresses(hostname: str, infos: Sequence, *, allow_localhost: bool
             violations.append(f"unparseable IP {ip_text}")
             continue
         label = _forbidden_label(ip)
-        if label is not None and not allow_localhost:
+        # Link-local (e.g. 169.254.169.254 cloud metadata), unspecified, multicast,
+        # and reserved addresses are ALWAYS forbidden, even when allow_localhost=True.
+        always_forbidden = label in {"link-local", "unspecified", "multicast", "reserved"}
+        if label is not None and (always_forbidden or not allow_localhost):
             violations.append(f"{ip} ({label})")
         else:
             parsed.append(ip)
