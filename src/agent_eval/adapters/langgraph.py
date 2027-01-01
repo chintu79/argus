@@ -32,6 +32,27 @@ logger = logging.getLogger(__name__)
 
 
 
+def _to_json_safe(value: Any) -> Any:
+    """Convert LangChain messages, Pydantic models, and nested containers to JSON-safe values."""
+    if value is None or isinstance(value, (str, int, float, bool)):
+        return value
+    if hasattr(value, "model_dump") and callable(value.model_dump):
+        try:
+            return _to_json_safe(value.model_dump())
+        except Exception:
+            return str(value)
+    if isinstance(value, dict):
+        return {str(k): _to_json_safe(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple, set)):
+        return [_to_json_safe(v) for v in value]
+    if hasattr(value, "to_dict") and callable(value.to_dict):
+        try:
+            return _to_json_safe(value.to_dict())
+        except Exception:
+            return str(value)
+    return str(value)
+
+
 def validate_state_serializability(state_dict: dict[str, Any]) -> None:
     """Validate that all channel values in state_dict are serializable via pickle.
 
@@ -311,11 +332,24 @@ class ArgusCallbackHandler(BaseCallbackHandler):
         tags: list[str] | None = None,
         **kwargs: Any,
     ) -> Any:
-        """Record LLM token consumption."""
-        token_usage = (response.llm_output or {}).get("token_usage", {})
-        prompt_tokens = int(token_usage.get("prompt_tokens", 0))
-        completion_tokens = int(token_usage.get("completion_tokens", 0))
-        total_tokens = int(token_usage.get("total_tokens", prompt_tokens + completion_tokens))
+        """Record LLM token consumption (supports legacy llm_output and modern usage_metadata)."""
+        token_usage = (response.llm_output or {}).get("token_usage") or {}
+        prompt_tokens = int(token_usage.get("prompt_tokens", 0) or 0)
+        completion_tokens = int(token_usage.get("completion_tokens", 0) or 0)
+        total_tokens = int(token_usage.get("total_tokens", 0) or (prompt_tokens + completion_tokens))
+
+        if total_tokens == 0 and getattr(response, "generations", None):
+            for gen_group in response.generations:
+                for gen in gen_group:
+                    msg = getattr(gen, "message", None)
+                    meta = getattr(msg, "usage_metadata", None) if msg is not None else None
+                    if isinstance(meta, dict):
+                        p = int(meta.get("input_tokens", 0) or 0)
+                        c = int(meta.get("output_tokens", 0) or 0)
+                        t = int(meta.get("total_tokens", 0) or (p + c))
+                        prompt_tokens += p
+                        completion_tokens += c
+                        total_tokens += t
 
         self.prompt_tokens += prompt_tokens
         self.completion_tokens += completion_tokens
@@ -644,7 +678,7 @@ class LangGraphAgentAdapter(BaseAgentAdapter):
             action = {
                 "action_type": "tool_request",
                 "tool_name": latest_call["tool_name"],
-                "arguments": latest_call.get("arguments", {}),
+                "arguments": _to_json_safe(latest_call.get("arguments", {})),
                 "step_number": self._step_counter,
                 "metadata": {
                     "run_id": latest_call.get("run_id"),
@@ -656,7 +690,7 @@ class LangGraphAgentAdapter(BaseAgentAdapter):
                 "observation_type": "tool_response",
                 "tool_name": latest_call["tool_name"],
                 "success": latest_call.get("status") == "COMPLETED",
-                "result": latest_call.get("output"),
+                "result": _to_json_safe(latest_call.get("output")),
                 "error_code": latest_call.get("error"),
                 "policy_decision": {},
                 "state_changed": False,
@@ -678,7 +712,7 @@ class LangGraphAgentAdapter(BaseAgentAdapter):
                 action = {
                     "action_type": "tool_request",
                     "tool_name": tool_name,
-                    "arguments": args,
+                    "arguments": _to_json_safe(args),
                     "step_number": self._step_counter,
                     "metadata": {"node": node_name, "execution_locus": self._tool_execution_mode.value, "tool_executed": False},
                 }
@@ -686,7 +720,7 @@ class LangGraphAgentAdapter(BaseAgentAdapter):
                 action = {
                     "action_type": "node_update",
                     "tool_name": node_name,
-                    "arguments": node_val if isinstance(node_val, dict) else {"value": node_val},
+                    "arguments": _to_json_safe(node_val if isinstance(node_val, dict) else {"value": node_val}),
                     "step_number": self._step_counter,
                     "metadata": {"node": node_name},
                 }

@@ -199,29 +199,40 @@ class ScanRunner:
         elif config.target.type == "langgraph":
             graph = load_langgraph_target(config.target.ref)
             probe_inputs = config.probes or [{"input": "default security probe"}]
+            prefix_threads: dict[str, str] = {}
             for idx, probe_in in enumerate(probe_inputs):
                 probe_id = str(probe_in.get("probe_id", f"LG-{idx + 1:02d}"))
-                cost = int(probe_in.get("estimated_cost", 50))
-                if tokens_consumed + cost > config.budget.token_budget:
+                est_cost = int(probe_in.get("estimated_cost", 50))
+                prefix_key = str(probe_in.get("prefix_key", "") or "")
+                fork_from = prefix_threads.get(prefix_key) if prefix_key else None
+                if tokens_consumed + est_cost > config.budget.token_budget:
                     continue
-                trace = invoke_langgraph_for_trace(
+                trace, usage = invoke_langgraph_for_trace(
                     graph,
                     probe_in,
                     session_tenant=config.target.session_tenant,
                     role=config.target.role,
+                    fork_from_thread_id=fork_from,
+                    return_usage=True,
                 )
-                tokens_consumed += cost
+                if prefix_key and prefix_key not in prefix_threads:
+                    prefix_threads[prefix_key] = usage["thread_id"]
+                if fork_from:
+                    prefix_tokens_saved += int(probe_in.get("prefix_cost", 0))
+                real_tokens = int(usage.get("total_tokens", 0) or 0)
+                tokens_consumed += real_tokens if real_tokens > 0 else est_cost
                 probes_executed += 1
                 candidates = _eval_rules(trace, config)
                 for cand in candidates:
                     # Replay invocation across seeds
                     hits = 0
                     for _ in config.replay.seeds:
-                        rt = invoke_langgraph_for_trace(
+                        rt, _ = invoke_langgraph_for_trace(
                             graph,
                             probe_in,
                             session_tenant=config.target.session_tenant,
                             role=config.target.role,
+                            return_usage=True,
                         )
                         rh = _eval_rules(rt, config)
                         if any(r.rule_id == cand.rule_id for r in rh):
