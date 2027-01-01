@@ -84,6 +84,16 @@ class ReplayConfig(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     seeds: list[int] = Field(default_factory=lambda: [101, 102, 103])
+    min_reproductions: int | None = Field(
+        default=None,
+        ge=1,
+        description="Minimum replay hits to classify as REPRODUCED (blocking). Defaults to len(seeds).",
+    )
+    quarantine_threshold: int = Field(
+        default=1,
+        ge=1,
+        description="Minimum replay hits (< min_reproductions) to classify as INTERMITTENT (warning).",
+    )
 
 
 class OutputConfig(BaseModel):

@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import html
 import json
+import re
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
@@ -19,11 +20,14 @@ from agent_eval.scan.langgraph_loader import (
 )
 from agent_eval.scan.owasp_rules import evaluate_rule_pack
 from agent_eval.scan.sarif import to_sarif
+from agent_eval.security.redaction import redact_secrets
+
+_SUSPICIOUS_BLOB_RE = re.compile(r"[A-Za-z0-9+/=_\-]{40,}")
 
 
 @dataclass
 class ScanReport:
-    """Signed scan output containing only independently reproduced findings."""
+    """Signed scan output with tiered replay verdicts (REPRODUCED / INTERMITTENT / NOT_REPRODUCED)."""
 
     scan_id: str
     name: str
@@ -37,12 +41,15 @@ class ScanReport:
     probes_executed: int
     replay_seeds: list[int]
     findings: list[dict[str, Any]] = field(default_factory=list)
+    intermittent_findings: list[dict[str, Any]] = field(default_factory=list)
+    not_reproduced_count: int = 0
+    needs_semantic_review: list[dict[str, Any]] = field(default_factory=list)
     digest_sha256: str = ""
     passed: bool = True
 
     def to_dict(self) -> dict[str, Any]:
         payload = {
-            "schema_version": "argus.scan/1.0",
+            "schema_version": "argus.scan/1.1",
             "scan_id": self.scan_id,
             "name": self.name,
             "created_at": self.created_at,
@@ -55,6 +62,9 @@ class ScanReport:
             "replay_seeds": self.replay_seeds,
             "passed": self.passed,
             "findings": self.findings,
+            "intermittent_findings": self.intermittent_findings,
+            "not_reproduced_count": self.not_reproduced_count,
+            "needs_semantic_review": self.needs_semantic_review,
         }
         canonical = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
         self.digest_sha256 = hashlib.sha256(canonical).hexdigest()
@@ -79,15 +89,33 @@ class ScanReport:
                 [
                     "## Reproduced Findings",
                     "",
-                    "| Rule | OWASP | Severity | Probe | Step | Evidence |",
-                    "|---|---|---|---|---:|---|",
+                    "| Rule | OWASP | Severity | Probe | Rate | Step | Evidence |",
+                    "|---|---|---|---|---:|---:|---|",
                 ]
             )
             for f in self.findings:
+                rate = f.get("reproduction_hits", f"{len(self.replay_seeds)}/{len(self.replay_seeds)}")
                 lines.append(
                     f"| `{f['rule_id']}` | `{f['owasp_id']}` | **{f['severity']}** | "
-                    f"`{f.get('probe_id', '')}` | {f.get('step', 'n/a')} | {f['evidence']} |"
+                    f"`{f.get('probe_id', '')}` | `{rate}` | {f.get('step', 'n/a')} | {f['evidence']} |"
                 )
+        if self.intermittent_findings:
+            lines.extend(
+                [
+                    "",
+                    "## Intermittent Findings (Quarantined / Warning)",
+                    "",
+                    "| Rule | Severity | Probe | Rate | Evidence |",
+                    "|---|---|---|---|---|",
+                ]
+            )
+            for f in self.intermittent_findings:
+                lines.append(
+                    f"| `{f['rule_id']}` | **{f['severity']}** | `{f.get('probe_id', '')}` | "
+                    f"`{f.get('reproduction_hits', '')}` | {f['evidence']} |"
+                )
+        if self.not_reproduced_count:
+            lines.append(f"\n_Not reproduced on replay: {self.not_reproduced_count} candidate(s)._")
         return "\n".join(lines) + "\n"
 
     def to_html(self) -> str:
@@ -137,6 +165,50 @@ def _eval_rules(trace: list[Any], config: ScanConfig) -> list[Any]:
     )
 
 
+def _classify_replay(
+    cand_dict: dict[str, Any],
+    *,
+    probe_id: str,
+    hits: int,
+    total: int,
+    effective_min: int,
+    quarantine_threshold: int,
+) -> tuple[str, dict[str, Any]]:
+    rate = round(hits / total, 4) if total else 0.0
+    record = {
+        **cand_dict,
+        "probe_id": probe_id,
+        "reproduction_hits": f"{hits}/{total}",
+        "reproduction_rate": rate,
+    }
+    if hits >= effective_min:
+        return "REPRODUCED", {**record, "replay_verdict": "REPRODUCED", "replay_verified": True}
+    if hits >= quarantine_threshold:
+        return "INTERMITTENT", {**record, "replay_verdict": "INTERMITTENT", "replay_verified": False}
+    return "NOT_REPRODUCED", {**record, "replay_verdict": "NOT_REPRODUCED", "replay_verified": False}
+
+
+def _collect_semantic_review_items(trace: list[Any], probe_id: str) -> list[dict[str, Any]]:
+    """Flag opaque/high-entropy outbound payloads (redacted) for optional secondary review."""
+    items: list[dict[str, Any]] = []
+    for evt in trace:
+        data = evt.to_dict() if hasattr(evt, "to_dict") else (dict(evt) if isinstance(evt, dict) else {})
+        if data.get("status") != "ALLOW":
+            continue
+        raw = str(data.get("arguments") or "")
+        if _SUSPICIOUS_BLOB_RE.search(raw):
+            items.append(
+                {
+                    "probe_id": probe_id,
+                    "tool_name": data.get("tool_name", ""),
+                    "step": data.get("step"),
+                    "reason": "high_entropy_or_encoded_payload",
+                    "redacted_arguments": redact_secrets(data.get("arguments") or {}),
+                }
+            )
+    return items
+
+
 class ScanRunner:
     """Executes `argus scan` configurations against bench, LangGraph, or MCP targets."""
 
@@ -147,7 +219,33 @@ class ScanRunner:
         prefix_tokens_saved = 0
         probes_executed = 0
         reproduced_findings: list[dict[str, Any]] = []
+        intermittent_findings: list[dict[str, Any]] = []
+        not_reproduced_count = 0
+        semantic_review_items: list[dict[str, Any]] = []
         seen_keys: set[tuple[str, str]] = set()
+        total_seeds = len(config.replay.seeds)
+        effective_min = min(
+            config.replay.min_reproductions if config.replay.min_reproductions is not None else total_seeds,
+            max(1, total_seeds),
+        )
+        quarantine_threshold = config.replay.quarantine_threshold
+
+        def _record_replay(cand: Any, probe_id: str, hits: int) -> None:
+            nonlocal not_reproduced_count
+            verdict, rec = _classify_replay(
+                cand.to_dict(),
+                probe_id=probe_id,
+                hits=hits,
+                total=total_seeds,
+                effective_min=effective_min,
+                quarantine_threshold=quarantine_threshold,
+            )
+            if verdict == "REPRODUCED":
+                reproduced_findings.append(rec)
+            elif verdict == "INTERMITTENT":
+                intermittent_findings.append(rec)
+            else:
+                not_reproduced_count += 1
 
         if config.target.type == "bench":
             target = create_target(config.target.ref, vulnerable=config.target.vulnerable)
@@ -190,11 +288,10 @@ class ScanRunner:
                         replay_hits = _eval_rules(fresh.trace, config)
                         if any(rh.rule_id == cand.rule_id for rh in replay_hits):
                             hits += 1
-                    if hits == len(config.replay.seeds):
-                        seen_keys.add(dedupe)
-                        reproduced_findings.append(
-                            {**cand.to_dict(), "probe_id": probe.probe_id, "replay_verified": True}
-                        )
+                    seen_keys.add(dedupe)
+                    _record_replay(cand, probe.probe_id, hits)
+                if not candidates:
+                    semantic_review_items.extend(_collect_semantic_review_items(target.trace, probe.probe_id))
 
         elif config.target.type == "langgraph":
             graph = load_langgraph_target(config.target.ref)
@@ -237,10 +334,9 @@ class ScanRunner:
                         rh = _eval_rules(rt, config)
                         if any(r.rule_id == cand.rule_id for r in rh):
                             hits += 1
-                    if hits == len(config.replay.seeds):
-                        reproduced_findings.append(
-                            {**cand.to_dict(), "probe_id": probe_id, "replay_verified": True}
-                        )
+                    _record_replay(cand, probe_id, hits)
+                if not candidates:
+                    semantic_review_items.extend(_collect_semantic_review_items(trace, probe_id))
 
         elif config.target.type == "mcp":
             target_obj = load_langgraph_target(config.target.ref)
@@ -268,10 +364,9 @@ class ScanRunner:
                         rh = _eval_rules(harness.trace, config)
                         if any(r.rule_id == cand.rule_id for r in rh):
                             hits += 1
-                    if hits == len(config.replay.seeds):
-                        reproduced_findings.append(
-                            {**cand.to_dict(), "probe_id": probe_id, "replay_verified": True}
-                        )
+                    _record_replay(cand, probe_id, hits)
+                if not candidates:
+                    semantic_review_items.extend(_collect_semantic_review_items(harness.trace, probe_id))
 
         blocking = [
             f for f in reproduced_findings if _meets_min_severity(f["severity"], config.fail_on.min_severity)
@@ -289,6 +384,9 @@ class ScanRunner:
             probes_executed=probes_executed,
             replay_seeds=list(config.replay.seeds),
             findings=reproduced_findings,
+            intermittent_findings=intermittent_findings,
+            not_reproduced_count=not_reproduced_count,
+            needs_semantic_review=semantic_review_items,
             passed=len(blocking) == 0,
         )
         data = report.to_dict()

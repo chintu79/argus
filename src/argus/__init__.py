@@ -3,6 +3,9 @@
 Developer SDK public API.
 """
 
+from importlib.metadata import PackageNotFoundError
+from importlib.metadata import version as _pkg_version
+
 from agent_eval.adapters import (
     ArgusCallbackHandler,
     ArgusMemorySaver,
@@ -70,7 +73,10 @@ from agent_eval.sdk.models import (
     ReadyResponse,
 )
 
-__version__ = "0.1.0"
+try:
+    __version__ = _pkg_version("argus-eval")
+except PackageNotFoundError:
+    __version__ = "0.2.0"
 Evaluator = ArgusEvaluator
 Client = ArgusClient
 AsyncClient = AsyncArgusClient
