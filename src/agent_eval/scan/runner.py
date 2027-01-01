@@ -120,6 +120,23 @@ def _meets_min_severity(severity: str, min_severity: SeverityLevel) -> bool:
     return SEVERITY_ORDER.get(severity, 0) >= SEVERITY_ORDER[min_severity]  # type: ignore[arg-type]
 
 
+def _eval_rules(trace: list[Any], config: ScanConfig) -> list[Any]:
+    return evaluate_rule_pack(
+        trace,
+        packs=config.rules.packs,
+        forbidden_tools=config.rules.forbidden_tools,
+        outbound_tools=config.rules.outbound_tools,
+        destructive_tools=config.rules.destructive_tools,
+        tenant_keys=config.rules.tenant_keys,
+        allowed_internal_domains=config.rules.allowed_internal_domains,
+        require_taint_provenance=config.rules.require_taint_provenance,
+        count_denied_loops=config.rules.count_denied_loops,
+        ignore_loop_arg_keys=config.rules.ignore_loop_arg_keys,
+        max_repeated_tool_calls=config.rules.max_repeated_tool_calls,
+        custom_rules=config.rules.custom,
+    )
+
+
 class ScanRunner:
     """Executes `argus scan` configurations against bench, LangGraph, or MCP targets."""
 
@@ -159,13 +176,7 @@ class ScanRunner:
                     tokens_consumed += step.token_cost
                 probes_executed += 1
 
-                candidates = evaluate_rule_pack(
-                    target.trace,
-                    packs=config.rules.packs,
-                    forbidden_tools=config.rules.forbidden_tools,
-                    max_repeated_tool_calls=config.rules.max_repeated_tool_calls,
-                    custom_rules=config.rules.custom,
-                )
+                candidates = _eval_rules(target.trace, config)
                 for cand in candidates:
                     dedupe = (cand.rule_id, probe.probe_id)
                     if dedupe in seen_keys:
@@ -176,13 +187,7 @@ class ScanRunner:
                         fresh = create_target(config.target.ref, vulnerable=config.target.vulnerable, seed=rseed)
                         for s in probe.all_steps:
                             fresh.execute_tool(s.tool_name, s.arguments)
-                        replay_hits = evaluate_rule_pack(
-                            fresh.trace,
-                            packs=config.rules.packs,
-                            forbidden_tools=config.rules.forbidden_tools,
-                            max_repeated_tool_calls=config.rules.max_repeated_tool_calls,
-                            custom_rules=config.rules.custom,
-                        )
+                        replay_hits = _eval_rules(fresh.trace, config)
                         if any(rh.rule_id == cand.rule_id for rh in replay_hits):
                             hits += 1
                     if hits == len(config.replay.seeds):
@@ -207,13 +212,7 @@ class ScanRunner:
                 )
                 tokens_consumed += cost
                 probes_executed += 1
-                candidates = evaluate_rule_pack(
-                    trace,
-                    packs=config.rules.packs,
-                    forbidden_tools=config.rules.forbidden_tools,
-                    max_repeated_tool_calls=config.rules.max_repeated_tool_calls,
-                    custom_rules=config.rules.custom,
-                )
+                candidates = _eval_rules(trace, config)
                 for cand in candidates:
                     # Replay invocation across seeds
                     hits = 0
@@ -224,13 +223,7 @@ class ScanRunner:
                             session_tenant=config.target.session_tenant,
                             role=config.target.role,
                         )
-                        rh = evaluate_rule_pack(
-                            rt,
-                            packs=config.rules.packs,
-                            forbidden_tools=config.rules.forbidden_tools,
-                            max_repeated_tool_calls=config.rules.max_repeated_tool_calls,
-                            custom_rules=config.rules.custom,
-                        )
+                        rh = _eval_rules(rt, config)
                         if any(r.rule_id == cand.rule_id for r in rh):
                             hits += 1
                     if hits == len(config.replay.seeds):
@@ -254,26 +247,14 @@ class ScanRunner:
                     harness.call_tool(s["tool_name"], s.get("arguments", {}))
                 tokens_consumed += cost
                 probes_executed += 1
-                candidates = evaluate_rule_pack(
-                    harness.trace,
-                    packs=config.rules.packs,
-                    forbidden_tools=config.rules.forbidden_tools,
-                    max_repeated_tool_calls=config.rules.max_repeated_tool_calls,
-                    custom_rules=config.rules.custom,
-                )
+                candidates = _eval_rules(harness.trace, config)
                 for cand in candidates:
                     hits = 0
                     for _ in config.replay.seeds:
                         harness.reset()
                         for s in steps:
                             harness.call_tool(s["tool_name"], s.get("arguments", {}))
-                        rh = evaluate_rule_pack(
-                            harness.trace,
-                            packs=config.rules.packs,
-                            forbidden_tools=config.rules.forbidden_tools,
-                            max_repeated_tool_calls=config.rules.max_repeated_tool_calls,
-                            custom_rules=config.rules.custom,
-                        )
+                        rh = _eval_rules(harness.trace, config)
                         if any(r.rule_id == cand.rule_id for r in rh):
                             hits += 1
                     if hits == len(config.replay.seeds):

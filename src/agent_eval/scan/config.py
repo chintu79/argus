@@ -49,6 +49,26 @@ class RulesConfig(BaseModel):
 
     packs: list[str] = Field(default_factory=lambda: ["owasp-agentic-top10"])
     forbidden_tools: list[str] = Field(default_factory=list)
+    outbound_tools: list[str] = Field(default_factory=list)
+    destructive_tools: list[str] = Field(default_factory=list)
+    tenant_keys: list[str] = Field(
+        default_factory=lambda: ["customer_id", "tenant_id", "account_id", "org_id", "user_id"]
+    )
+    allowed_internal_domains: list[str] = Field(default_factory=list)
+    require_taint_provenance: bool = True
+    count_denied_loops: bool = False
+    ignore_loop_arg_keys: list[str] = Field(
+        default_factory=lambda: [
+            "req",
+            "request_id",
+            "nonce",
+            "idempotency_key",
+            "timestamp",
+            "ts",
+            "trace_id",
+            "correlation_id",
+        ]
+    )
     max_repeated_tool_calls: int = Field(default=5, ge=2, le=100)
     custom: list[CustomRuleConfig] = Field(default_factory=list)
 
